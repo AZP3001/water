@@ -87,7 +87,6 @@ export function generateTerrain(m, g = gen) {
     if (m.stone[i] < sandH) {
       const xs = (x + g.x * w / 256) / w, ys = (y + g.y * h / 256) / h;
       m.sand[i] = Math.max(0, ridge(xs, ys, 2.5, 2.8, 1, 3) * 10 * (1 - m.stone[i] / sandH));
-      m.sandTint[i] = m.sand[i] * (0.5 + 0.5 * noise3(xs * 8, ys * 8, 3.7)); // varied sand colour
     }
   }
   // Fill low ground with water up to sea level (todo: water in terrain generation)

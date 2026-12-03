@@ -13,6 +13,7 @@ Every commit to `main` updates the site.
 
 - `index.html` – page, layout and controls (responsive, touch friendly)
 - `main.js` – camera, isometric renderer, colours, input and UI
+- `droplets.js` – Web Worker for the original's bouncy-ball droplets (runs on its own core)
 - `sim.js` – terrain generation and the simulation (no DOM, also runs in Node)
 - `test.mjs` – self-check: `node test.mjs` checks water, foam and erosion keep their mass
 
@@ -48,5 +49,8 @@ I erode whole map, Space pause.
 - [x] Sediment colour transported with the sediment – sand has a tint; rock eroded by droplets gives dark sediment that the water carries and deposits elsewhere.
 - [~] Chunked updates – lava and mist simulation is skipped while none exists; real chunking was not needed for speed.
 
-Not ported: the experimental "bouncy balls" droplet layer (a million particles, too heavy for phones) and the
-unfinished GPU paths.
+All graphics effects of the original are kept and use its colours: shadows, water and lava glare, foam, mist ray-marching
+with a 20px Gaussian blur and the background showing through, tile-edge darkening when zoomed in, the debug text
+(**Debug info**) and the million "bouncy balls" droplets (**Bouncy balls**, off by default because they cover the map).
+New on top: height and colour are interpolated between cells so close-ups are smooth, cliff faces are shaded and the
+canvas renders at the screen's real resolution. Not ported: the unfinished GPU code paths.

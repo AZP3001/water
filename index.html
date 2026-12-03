@@ -9,8 +9,8 @@
   :root { --bg: #192f38; --panel: rgba(16, 28, 34, .86); --fg: #e8f0f2; --muted: #9fb3ba; --accent: #4c8a85; --warn: #c4513a; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  #canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; image-rendering: pixelated;
-    background: linear-gradient(#dff5fe, #6f99a8 55%, #192f38); cursor: crosshair; }
+  #canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none;
+    background: linear-gradient(rgb(25, 47, 56), rgb(222, 245, 254)); cursor: crosshair; }
   .bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px;
     background: var(--panel); backdrop-filter: blur(6px); border-radius: 14px; padding: 8px; width: min(760px, calc(100% - 16px)); box-shadow: 0 4px 20px #0006; }
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
@@ -36,6 +36,7 @@
   select { background: #ffffff10; color: var(--fg); border: 1px solid #ffffff22; border-radius: 8px; min-height: 36px; padding: 0 6px; font: inherit; }
   select option { background: var(--bg); }
   .top { position: fixed; left: 10px; top: max(10px, env(safe-area-inset-top)); display: flex; gap: 8px; align-items: center; }
+  #dbg { position: fixed; left: 10px; top: 34px; margin: 0; color: #fff; text-shadow: 0 1px 2px #000; font: 12px monospace; pointer-events: none; }
   #fps { color: #fff; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
   #panelToggle { background: var(--panel); position: fixed; right: 10px; top: max(10px, env(safe-area-inset-top)); z-index: 2; }
   .panel-open #panelToggle { right: min(340px, calc(100% - 60px)); }
@@ -50,6 +51,7 @@
 <canvas id="canvas" aria-label="Sandbox terrain. Drag to add the selected material."></canvas>
 
 <div class="top"><span id="fps"></span></div>
+<pre id="dbg"></pre>
 <button id="panelToggle" aria-expanded="false" aria-controls="panel" title="Settings">⚙</button>
 
 <div class="bar">
@@ -75,7 +77,7 @@
 
 <aside id="panel" aria-label="Settings">
   <h2>Simulation</h2>
-  <div class="row"><button id="pause">❚❚ Pause</button><button id="recenter">⌖ Recenter</button></div>
+  <div class="row"><button id="pause">❚❚ Pause</button><button id="recenter">⌖ Recenter</button><label><input type="checkbox" id="debug"> Debug info</label><label><input type="checkbox" id="balls"> Bouncy balls</label></div>
   <div class="sliders" style="margin-top:6px">
     <label for="speed">Speed</label><input type="range" id="speed" min="1" max="20" value="10"><output id="speedOut"></output>
     <label for="sun">Sun</label><input type="range" id="sun" min="0" max="6.283" step="0.01" value="0.5236"><output></output>

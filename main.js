@@ -6,28 +6,30 @@ let W = 0, H = 0, img, buf, pick; // render size, ImageData, Uint32 view, picked
 
 // ---------- palette ----------
 const C = {
-  white: [255, 255, 255], black: [0, 0, 0], stone: [104, 92, 86], waterDark: [38, 78, 92], water: [64, 136, 140],
-  foam: [236, 240, 240], mist: [214, 218, 224], sand: [214, 190, 150], sandDark: [120, 100, 82], lava: [254, 62, 10], lavaBright: [255, 176, 40],
-  tool: { stone: [255, 255, 255], sand: [255, 230, 0], water: [40, 90, 255], lava: [255, 140, 0], mist: [214, 218, 224], foam: [0, 255, 120], wind: [255, 40, 40], erode: [160, 60, 255] },
+  // original palette (original/src/globals.c); sandDark is new: colour of sediment eroded from rock
+  white: [255, 255, 255], black: [0, 0, 0], stone: [61, 53, 51], waterDark: [64, 96, 99], water: [76, 138, 133],
+  foam: [210, 210, 210], mist: [207, 209, 212], sand: [186, 165, 136], sandDark: [110, 96, 86], lava: [254, 62, 10], lavaBright: [254, 162, 3],
+  tool: { stone: [255, 255, 255], sand: [255, 255, 0], water: [0, 0, 255], lava: [255, 165, 0], mist: [207, 209, 212], foam: [0, 255, 0], wind: [255, 0, 0], erode: [0, 0, 0] },
 };
 
 // ---------- state ----------
 let m;
 const cam = { x: 0, y: 0, rot: 0, zoom: 0.3 };
 const cursor = { tool: 'water', radius: 15, amount: 10, sx: -1, sy: -1, cell: -1, wx: 0, wy: 0, pwx: 0, pwy: 0, paint: 0 };
-let stoneCol, colR, colG, colB, packed, packedSide, blurR, blurG, blurB, shadow;
+let stoneCol, sedCol, colR, colG, colB, litR, litG, litB, blurR, blurG, blurB, shadow;
 
 function newMap(size) {
   m = createMap(size);
   const n = m.n;
-  stoneCol = new Float32Array(n * 3);
-  [colR, colG, colB, blurR, blurG, blurB, shadow] = Array.from({ length: 7 }, () => new Float32Array(n));
-  packed = new Uint32Array(n); packedSide = new Uint32Array(n);
+  stoneCol = new Float32Array(n * 3); sedCol = new Float32Array(n * 3);
+  [colR, colG, colB, litR, litG, litB, blurR, blurG, blurB, shadow] = Array.from({ length: 10 }, () => new Float32Array(n));
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const r = turbulence(x / size * 20, y / size * 20, 2, 0.5, 4), v = (0.5 + r / 2) * 50 - 50, i = (x + y * size) * 3;
+    const r = turbulence(x / size, y / size, 20, 0.5, 4), v = (0.5 + r / 2) * 50 - 50, i = (x + y * size) * 3;
     stoneCol[i] = C.stone[0] + v; stoneCol[i + 1] = C.stone[1] + v; stoneCol[i + 2] = C.stone[2] + v;
+    sedCol[i] = C.sand[0] - 4 + Math.floor(Math.random() * 8); sedCol[i + 1] = C.sand[1]; sedCol[i + 2] = C.sand[2] - 4 + Math.floor(Math.random() * 8);
   }
   generateTerrain(m);
+  resetDroplets();
   fitCamera();
 }
 
@@ -60,7 +62,7 @@ function fitCamera() {
 // ---------- canvas size ----------
 function resize() {
   const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-  const scale = Math.min(dpr, Math.sqrt(900000 / Math.max(1, r.width * r.height))); // cap pixel count for speed
+  const scale = Math.min(dpr, Math.sqrt(1600000 / Math.max(1, r.width * r.height))); // cap pixel count for speed
   const nw = Math.max(1, Math.round(r.width * scale)), nh = Math.max(1, Math.round(r.height * scale));
   if (nw === W && nh === H) return;
   const first = !W, cx = W / 2, cy = H / 2, f = W ? nw / W : 1;
@@ -71,9 +73,10 @@ function resize() {
 }
 new ResizeObserver(resize).observe(canvas);
 
-// ---------- colour map ----------
+// ---------- colour map (same steps and colours as generateColorMap in original/src/application.c) ----------
 const pack = (r, g, b) => (255 << 24 | Math.max(0, Math.min(255, b)) << 16 | Math.max(0, Math.min(255, g)) << 8 | Math.max(0, Math.min(255, r))) >>> 0;
-let lastBlur = 0, hasMist = false;
+const BG_TOP = [25, 47, 56], BG_BOT = [222, 245, 254]; // original background gradient
+let lastBlur = 0;
 
 function shadowMap() {
   const { w, h, height } = m, sunA = sun.angle;
@@ -98,63 +101,69 @@ function shadowMap() {
 }
 
 function colorMap(now) {
-  const { w, h, n, height, water, lava, mist, sand, sandTint, susSed, susTint, foam, lavaFoam, wet } = m;
+  const { w, h, height, water, lava, mist, sand, sandTint, susSed, susTint, foam, lavaFoam, wet } = m;
   const a = s2w(0, 0), b = s2w(0, H); let ux = a[0] - b[0], uy = a[1] - b[1]; const ul = Math.hypot(ux, uy); ux /= ul; uy /= ul;
   const glareAt = (i, x, y) => {
-    if (x < 4 || y < 4 || x > w - 5 || y > h - 5) return 0;
+    if (x === 3 || y === 3 || x === w - 3 || y === h - 3 || x < 1 || y < 1 || x > w - 2 || y > h - 2) return 0;
     let gx = height[i + 1] - height[i - 1] + 1e-9, gy = height[i + w] - height[i - w] + 1e-9; const l = Math.hypot(gx, gy); gx /= l; gy /= l;
     return Math.min(((gx - ux) ** 2 + (gy - uy) ** 2) * 0.05, 1);
   };
-  hasMist = false;
+  const tc = C.tool[cursor.tool], ta = 0.1 + 0.02 * cursor.amount, R4 = cursor.radius / 4;
+  let hasMist = false;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = x + y * w;
-    // sand colour carries the tint of where the sediment came from
+    // sediment colour: original sand (with per-cell noise), darkened by the tint of eroded rock it came from
     const t = sand[i] > 0 ? Math.min(sandTint[i] / sand[i], 1) : 0;
-    const sr = C.sand[0] + (C.sandDark[0] - C.sand[0]) * t, sg = C.sand[1] + (C.sandDark[1] - C.sand[1]) * t, sb = C.sand[2] + (C.sandDark[2] - C.sand[2]) * t;
+    const sr = sedCol[i * 3] + (C.sandDark[0] - sedCol[i * 3]) * t, sg = sedCol[i * 3 + 1] + (C.sandDark[1] - sedCol[i * 3 + 1]) * t, sb = sedCol[i * 3 + 2] + (C.sandDark[2] - sedCol[i * 3 + 2]) * t;
     const k = Math.min(sand[i] / 2, 1);
     let r = stoneCol[i * 3] + (sr - stoneCol[i * 3]) * k, g = stoneCol[i * 3 + 1] + (sg - stoneCol[i * 3 + 1]) * k, bl = stoneCol[i * 3 + 2] + (sb - stoneCol[i * 3 + 2]) * k;
-    let lit = true;
     const mix = (c, f) => { r += (c[0] - r) * f; g += (c[1] - g) * f; bl += (c[2] - bl) * f; };
-    if (lava.d[i] > 0.01) {
+    const isLava = lava.d[i] > 0.01;
+    if (isLava) {
       const ld = lava.d[i], q = Math.min(ld / 10, 1);
       r = C.lava[0] + (C.lavaBright[0] - C.lava[0]) * q; g = C.lava[1] + (C.lavaBright[1] - C.lava[1]) * q; bl = C.lava[2] + (C.lavaBright[2] - C.lava[2]) * q;
       mix(C.white, glareAt(i, x, y));
       if (lavaFoam[i] > 0) mix(C.stone, Math.min(lavaFoam[i] / 10, 1));
       const sc = Math.min(1 / ld, 1);
       r += (stoneCol[i * 3] - r) * sc; g += (stoneCol[i * 3 + 1] - g) * sc; bl += (stoneCol[i * 3 + 2] - bl) * sc;
-      lit = false;
     } else if (water.d[i] > 0.01) {
       const d = water.d[i];
-      mix(C.water, Math.min(d * 0.15, 1));
-      mix(C.waterDark, Math.min(d * 0.04, 1));
+      mix(C.water, Math.min(d * 0.1, 1));
+      mix(C.waterDark, Math.min(d * 0.05, 1));
       if (susSed[i] > 0) {
         const st = Math.min(susTint[i] / susSed[i], 1), q = Math.min(susSed[i], 0.75);
         mix([C.sand[0] + (C.sandDark[0] - C.sand[0]) * st, C.sand[1] + (C.sandDark[1] - C.sand[1]) * st, C.sand[2] + (C.sandDark[2] - C.sand[2]) * st], q);
       }
       mix(C.white, glareAt(i, x, y));
-    } else if (wet[i] > 0) mix(C.black, 0.25 * wet[i]);
+    } else if (wet[i] > 0) { // wet ground: glare + darkening, like the original wet map
+      mix(C.white, glareAt(i, x, y) * wet[i]);
+      mix(C.black, 0.2 * wet[i]);
+    }
     if (foam[i] > 0) mix(C.foam, Math.min(foam[i] / 10, 1));
-    // brush preview
-    if (cursor.cell >= 0) {
-      const dx = x - cursor.wx, dy = y - cursor.wy, d2 = dx * dx + dy * dy, R = cursor.radius;
-      if (d2 <= R * R) mix(C.tool[cursor.tool], (0.08 + 0.015 * cursor.amount) * Math.exp(-d2 / (R * R / 4)));
+    if (cursor.cell >= 0 && x > 2 && y > 2 && x < w - 2 && y < h - 2) { // brush marker
+      const dx = x + 0.5 - cursor.wx, dy = y + 0.5 - cursor.wy;
+      if (dx * dx + dy * dy <= R4 * R4) mix(tc, ta);
     }
     colR[i] = r; colG[i] = g; colB[i] = bl;
-    if (mist.d[i] > 0.01) hasMist = true;
-    if (lit) { const s = shadow[i]; r *= s; g *= s; bl *= s; }
-    packed[i] = pack(r, g, bl); packedSide[i] = pack(r * 0.72, g * 0.72, bl * 0.72);
+    if (mist.d[i] > 0) hasMist = true;
+    const s = isLava ? 1 : shadow[i];
+    litR[i] = r * s; litG[i] = g * s; litB[i] = bl * s;
   }
   if (!hasMist) return;
   if (now - lastBlur > 100) { lastBlur = now; blur(colR, blurR); blur(colG, blurG); blur(colB, blurB); }
-  // Mist: march a ray away from the viewer and blend what it sees through the mist (blurred).
-  for (let y = B; y < h - B; y++) for (let x = B; x < w - B; x++) {
-    const i = x + y * w; if (mist.d[i] <= 0.01) continue;
+  // Mist: march a ray away from the viewer through the mist and blend what it hits (blurred) with mist colour.
+  const k = 1 / (S2 * cam.zoom);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = x + y * w; if (mist.d[i] <= 0) continue;
     const top = height[i]; let md = 0, r = C.mist[0], g = C.mist[1], bl = C.mist[2];
-    for (let d = 0; d < 120; d++) {
-      const X = (x + ux * d) | 0, Y = (y + uy * d) | 0;
-      if (X < 0 || Y < 0 || X >= w || Y >= h) break;
-      const j = X + Y * w, ray = top - d * 0.79;
-      if (height[j] > ray) md++;
+    for (let d = 0; d < 300; d += 0.99) {
+      const X = (x + ux * d) | 0, Y = (y + uy * d) | 0, ray = top - d * 0.79;
+      if (X < 0 || Y < 0 || X >= w || Y >= h) { // left the map: see the background behind it
+        const q = Math.min(Math.max((w2s(X, Y)[1] - ray * k) / H, 0), 1);
+        r = BG_TOP[0] + (BG_BOT[0] - BG_TOP[0]) * q; g = BG_TOP[1] + (BG_BOT[1] - BG_TOP[1]) * q; bl = BG_TOP[2] + (BG_BOT[2] - BG_TOP[2]) * q; break;
+      }
+      const j = X + Y * w;
+      if (height[j] > ray) md += 0.99;
       if (height[j] - mist.d[j] > ray) {
         const q = Math.min(Math.max(md / 20, 0.1), 1);
         r = colR[j] + (blurR[j] - colR[j]) * q; g = colG[j] + (blurG[j] - colG[j]) * q; bl = colB[j] + (blurB[j] - colB[j]) * q; break;
@@ -162,30 +171,41 @@ function colorMap(now) {
     }
     const q = Math.min(Math.max(md / 50, 0.1), 1);
     r += (C.mist[0] - r) * q; g += (C.mist[1] - g) * q; bl += (C.mist[2] - bl) * q;
-    packed[i] = pack(r, g, bl); packedSide[i] = pack(r * 0.85, g * 0.85, bl * 0.85);
+    const s = lava.d[i] > 0.01 ? 1 : shadow[i];
+    litR[i] = r * s; litG[i] = g * s; litB[i] = bl * s;
   }
 }
 
-function blur(src, dst) { // separable box blur, radius 10
-  const { w, h } = m, R = 10, t = m.tmp2;
-  for (let y = 0; y < h; y++) { let s = 0; const o = y * w; for (let x = -R; x <= R; x++) s += src[o + Math.min(Math.max(x, 0), w - 1)];
-    for (let x = 0; x < w; x++) { t[o + x] = s / (2 * R + 1); s += src[o + Math.min(x + R + 1, w - 1)] - src[o + Math.max(x - R, 0)]; } }
-  for (let x = 0; x < w; x++) { let s = 0; for (let y = -R; y <= R; y++) s += t[x + Math.min(Math.max(y, 0), h - 1) * w];
-    for (let y = 0; y < h; y++) { dst[x + y * w] = s / (2 * R + 1); s += t[x + Math.min(y + R + 1, h - 1) * w] - t[x + Math.max(y - R, 0) * w]; } }
+// Gaussian blur, radius 20 / sigma 6.7 like the original shader, as 3 box passes per axis, then brightened 5%.
+function blur(src, dst) {
+  const { w, h } = m, t = m.tmp2;
+  dst.set(src);
+  const box = (a, out, len, count, stride, step) => {
+    const R = 6; // 3 boxes of width 13 ≈ gaussian sigma 6.5
+    for (let c = 0; c < count; c++) {
+      const o = c * stride; let s = 0;
+      for (let x = -R; x <= R; x++) s += a[o + Math.min(Math.max(x, 0), len - 1) * step];
+      for (let x = 0; x < len; x++) { out[o + x * step] = s / (2 * R + 1); s += a[o + Math.min(x + R + 1, len - 1) * step] - a[o + Math.max(x - R, 0) * step]; }
+    }
+  };
+  for (let p = 0; p < 3; p++) { box(dst, t, w, h, w, 1); box(t, dst, h, w, 1, w); }
+  for (let i = 0; i < dst.length; i++) dst[i] *= 1.05;
 }
 
 // ---------- isometric height-field renderer ----------
-// For each screen column, walk the ground plane from the front of the screen to the back and draw
-// each map cell lifted by its height, painting only what is above everything drawn so far.
-function render() {
+// For each screen column, walk the ground plane from the front of the screen to the back and draw the terrain
+// lifted by its height, painting only what is above everything drawn so far. Height and colour are
+// interpolated between cells so close-ups are smooth instead of blocky.
+function render(now) {
   buf.fill(0); pick.fill(-1);
   const { w, h, height } = m;
   let maxH = 0; for (let i = 0; i < m.n; i++) if (height[i] > maxH) maxH = height[i];
   const k = 1 / (S2 * cam.zoom), extra = Math.ceil(maxH * k) + 2, sy0 = H + extra;
   const o = s2w(0, sy0), e = s2w(0, sy0 - 1), dx = e[0] - o[0], dy = e[1] - o[1], col = s2w(1, sy0), cx = col[0] - o[0], cy = col[1] - o[1];
+  const grid = cam.zoom < 0.3 ? 1 - 1 / (cam.zoom * 255) : 1; // original darkens the first pixel of each tile when zoomed in
+  const smooth = cam.zoom < 1;
   for (let sx = 0; sx < W; sx++) {
     const px = o[0] + cx * sx, py = o[1] + cy * sx;
-    // clip the ray px + t*d (t in [0, sy0]) to the map rectangle
     let t0 = 0, t1 = sy0;
     for (const [p, d, hi] of [[px, dx, w], [py, dy, h]]) {
       if (Math.abs(d) < 1e-12) { if (p < 0 || p >= hi) { t0 = 1; t1 = 0; } continue; }
@@ -193,21 +213,68 @@ function render() {
       t0 = Math.max(t0, a); t1 = Math.min(t1, b);
     }
     if (t0 > t1) continue;
-    let ybuf = Math.min(H, Math.ceil(sy0 - t0)); // the map's ground level at its front edge
+    let ybuf = Math.min(H, Math.ceil(sy0 - t0)), prev = -1;
     for (let t = Math.ceil(t0); t <= t1; t++) {
-      const i = ((px + dx * t) | 0) + ((py + dy * t) | 0) * w;
-      let ys = (sy0 - t - height[i] * k) | 0;
+      const wx = px + dx * t, wy = py + dy * t, ix = wx | 0, iy = wy | 0, i = ix + iy * w;
+      let hv, i0 = i, fx = 0, fy = 0, i1 = i, i2 = i, i3 = i;
+      if (smooth) { // bilinear between the 4 nearest cell centres
+        const gx = Math.min(Math.max(wx - 0.5, 0), w - 1.001), gy = Math.min(Math.max(wy - 0.5, 0), h - 1.001), jx = gx | 0, jy = gy | 0;
+        fx = gx - jx; fy = gy - jy; i0 = jx + jy * w; i1 = i0 + 1; i2 = i0 + w; i3 = i2 + 1;
+        hv = (height[i0] * (1 - fx) + height[i1] * fx) * (1 - fy) + (height[i2] * (1 - fx) + height[i3] * fx) * fy;
+      } else hv = height[i];
+      let ys = (sy0 - t - hv * k) | 0;
       if (ys < ybuf) {
         if (ys < 0) ys = 0;
-        let p = ys * W + sx; buf[p] = packed[i]; pick[p] = i;
-        const side = packedSide[i];
-        for (let Y = ys + 1; Y < ybuf; Y++) { p += W; buf[p] = side; pick[p] = i; }
+        let r, g, b;
+        if (smooth) {
+          const a0 = (1 - fx) * (1 - fy), a1 = fx * (1 - fy), a2 = (1 - fx) * fy, a3 = fx * fy;
+          r = litR[i0] * a0 + litR[i1] * a1 + litR[i2] * a2 + litR[i3] * a3;
+          g = litG[i0] * a0 + litG[i1] * a1 + litG[i2] * a2 + litG[i3] * a3;
+          b = litB[i0] * a0 + litB[i1] * a1 + litB[i2] * a2 + litB[i3] * a3;
+        } else { r = litR[i]; g = litG[i]; b = litB[i]; }
+        const gf = i !== prev ? grid : 1;
+        let p = ys * W + sx; buf[p] = pack(r * gf, g * gf, b * gf); pick[p] = i;
+        if (ys + 1 < ybuf) {
+          const side = pack(r * 0.85, g * 0.85, b * 0.85); // cliff faces slightly darker
+          for (let Y = ys + 1; Y < ybuf; Y++) { p += W; buf[p] = side; pick[p] = i; }
+        }
         ybuf = ys;
         if (ybuf <= 0) break;
       }
+      prev = i;
     }
   }
+  drawDroplets();
   ctx.putImageData(img, 0, 0);
+}
+
+// ---------- droplets ("bouncy balls" from the original), simulated in a worker on another core ----------
+const dropWorker = new Worker('droplets.js');
+let dropBusy = false, dropReset = true, hits = null, spare = null;
+dropWorker.onmessage = ({ data }) => {
+  dropBusy = false;
+  if (data.W === W && data.H === H) { spare = hits; hits = new Uint8Array(data.hits); }
+};
+function resetDroplets() { dropReset = true; }
+function updateDroplets(dt) {
+  if (!$('balls').checked) { hits = null; return; }
+  if (dropBusy || !W) return;
+  const [ox, oy] = w2s(0, 0), [ax, ay] = w2s(1, 0), [bx, by] = w2s(0, 1);
+  const out = spare && spare.length === W * H ? spare : new Uint8Array(W * H); spare = null;
+  dropBusy = true;
+  dropWorker.postMessage({ w: m.w, h: m.h, height: m.height.slice(), W, H, dt, reset: dropReset, hits: out.buffer,
+    P: [ox, oy, ax - ox, ay - oy, bx - ox, by - oy, 1 / (S2 * cam.zoom)] }, [out.buffer]);
+  dropReset = false;
+}
+function drawDroplets() {
+  if (!hits || hits.length !== W * H) return;
+  for (let p = 0; p < hits.length; p++) {
+    const c = hits[p]; if (!c) continue;
+    const a = Math.min(255, 50 * c) / 255, v = buf[p];
+    if (!v) { buf[p] = (Math.round(a * 255) << 24 | 0xffffff) >>> 0; continue; } // over the background
+    const r = v & 255, g = v >> 8 & 255, b = v >> 16 & 255;
+    buf[p] = pack(r + (255 - r) * a, g + (255 - g) * a, b + (255 - b) * a);
+  }
 }
 
 // ---------- tools ----------
@@ -306,7 +373,7 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' && e.target.type !== 'radio' && e.target.type !== 'checkbox') return;
   keys.add(e.code);
   const n = +e.key; if (n >= 1 && n <= TOOLS.length) selectTool(TOOLS[n - 1]);
-  if (e.code === 'KeyB') generateTerrain(m);
+  if (e.code === 'KeyB') { generateTerrain(m); resetDroplets(); }
   if (e.code === 'KeyI') erode(m, 2000);
   if (e.code === 'KeyX') setMode(mode === 'add' ? 'remove' : 'add');
   if (e.code === 'Space') { e.preventDefault(); setPaused(!settings.paused); }
@@ -336,7 +403,7 @@ $('mode').onclick = () => setMode(mode === 'add' ? 'remove' : 'add');
 $('move').onclick = () => { moveMode = !moveMode; $('move').classList.toggle('on', moveMode); $('move').setAttribute('aria-pressed', moveMode); };
 $('pause').onclick = () => setPaused(!settings.paused);
 $('recenter').onclick = fitCamera;
-$('generate').onclick = () => generateTerrain(m);
+$('generate').onclick = () => { generateTerrain(m); resetDroplets(); };
 $('erodeAll').onclick = () => erode(m, 3000);
 $('size').onchange = e => newMap(+e.target.value);
 bindRange('radius', v => cursor.radius = v);
@@ -346,6 +413,16 @@ $('sun').addEventListener('input', e => sun.angle = +e.target.value);
 const regen = () => { if ($('auto').checked) generateTerrain(m); };
 for (const [id, key] of [['detail', 'detail'], ['sandLevel', 'sand'], ['seaLevel', 'sea'], ['genX', 'x'], ['genY', 'y']]) bindRange(id, v => { gen[key] = v; m && regen(); });
 $('panelToggle').onclick = () => { const open = document.body.classList.toggle('panel-open'); $('panelToggle').setAttribute('aria-expanded', open); };
+
+// debug lines the original drew on screen
+const debug = $('debug');
+debug.onchange = () => { $('dbg').textContent = ''; };
+function debugText() {
+  const c = Math.max(cursor.cell, 0);
+  $('dbg').textContent = `Mouse: ${cursor.sx | 0}, ${cursor.sy | 0} | ${cursor.wx.toFixed(1)}, ${cursor.wy.toFixed(1)}\n` +
+    `Camera: ${cam.x.toFixed(3)}, ${cam.y.toFixed(3)} | rot: ${cam.rot.toFixed(3)} | zoom: ${cam.zoom.toFixed(3)}\n` +
+    `Shadow: ${shadow[c].toFixed(3)}\nWet: ${m.wet[c].toFixed(2)}`;
+}
 
 // ---------- main loop ----------
 newMap(+$('size').value);
@@ -363,9 +440,11 @@ function frame(now) {
     while (acc >= 0.13 && steps < 3) { step(m, 0.13, 0.013); acc -= 0.13; steps++; }
     if (steps === 3) acc = 0; // too slow to keep up: drop time instead of spiralling
   }
+  updateDroplets(dt);
   shadowMap();
   colorMap(now);
-  render();
+  render(now);
+  if (debug.checked) debugText();
   frames++;
   if (now - fpsT > 500) { $('fps').textContent = `${Math.round(frames * 1000 / (now - fpsT))} fps`; fpsT = now; frames = 0; }
   requestAnimationFrame(frame);
