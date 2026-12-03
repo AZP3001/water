@@ -7,7 +7,7 @@ It is a plain-JavaScript rewrite of [thisismyusernameongithub/Sandbox](https://g
 (C + Emscripten). It needs no WebAssembly, threads or special server headers, so it runs straight from GitHub Pages
 on desktop and on phones. The original C source is kept in [`original/`](original/) for reference.
 
-Every commit to the Pages branch updates the site.
+Every commit to `main` updates the site.
 
 ## Files
 
