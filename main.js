@@ -16,7 +16,7 @@ const C = {
 let m;
 const cam = { x: 0, y: 0, rot: 0, zoom: 0.3 };
 const cursor = { tool: 'water', radius: 15, amount: 10, sx: -1, sy: -1, cell: -1, wx: 0, wy: 0, pwx: 0, pwy: 0, paint: 0 };
-let stoneCol, sedCol, colR, colG, colB, packed, blurR, blurG, blurB, shadow;
+let stoneCol, sedCol, colR, colG, colB, packed, glowSrc, glow, blurR, blurG, blurB, shadow;
 
 // Map building runs a slice per frame (see frame()) so big maps don't freeze the page; progress bar + cancel.
 let job = null;
@@ -37,7 +37,7 @@ function* buildMap(size) {
 function useMap(nm) {
   const resized = !m || m.w !== nm.w;
   m = nm; ({ stoneCol, sedCol } = nm);
-  if (resized) { [colR, colG, colB, blurR, blurG, blurB, shadow] = Array.from({ length: 7 }, () => new Float32Array(nm.n)); packed = new Uint32Array(nm.n); }
+  if (resized) { [colR, colG, colB, blurR, blurG, blurB, shadow, glowSrc, glow] = Array.from({ length: 9 }, () => new Float32Array(nm.n)); packed = new Uint32Array(nm.n); }
   resetDroplets();
   if (resized) fitCamera();
 }
@@ -98,7 +98,9 @@ new ResizeObserver(resize).observe(canvas);
 // ---------- colour map (same steps and colours as generateColorMap in original/src/application.c) ----------
 const pack = (r, g, b) => (255 << 24 | Math.max(0, Math.min(255, b)) << 16 | Math.max(0, Math.min(255, g)) << 8 | Math.max(0, Math.min(255, r))) >>> 0;
 const BG_TOP = [25, 47, 56], BG_BOT = [222, 245, 254]; // original background gradient
-let lastBlur = 0;
+let lastBlur = 0, lastGlow = 0, glowOn = false;
+const fxOn = () => $('fx').checked;
+$('fx').onchange = () => document.body.classList.toggle('fx', fxOn()); document.body.classList.toggle('fx', fxOn()); // enhanced graphics: lava glow, ambient occlusion, haze
 const LIGHT = 1.18; // overall exposure: the original's palette looked too dark on phone screens
 
 function shadowMap() {
@@ -133,6 +135,12 @@ function colorMap(now) {
   };
   const tc = C.tool[cursor.tool], ta = 0.1 + 0.02 * cursor.amount, R4 = cursor.radius / 4;
   let hasMist = false;
+  const fx = fxOn();
+  if (fx && now - lastGlow > 100) { // lava light: blurred lava amount, refreshed 10x per second
+    lastGlow = now; glowOn = false;
+    for (let i = 0; i < m.n; i++) { const v = Math.min(lava.d[i], 4) / 4; glowSrc[i] = v; if (v) glowOn = true; }
+    if (glowOn) blur(glowSrc, glow);
+  }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = x + y * w;
     // sediment colour: original sand (with per-cell noise), darkened by the tint of eroded rock it came from
@@ -167,7 +175,16 @@ function colorMap(now) {
     colR[i] = r; colG[i] = g; colB[i] = bl;
     if (mist.d[i] > 0) hasMist = true;
     const s = isLava ? 1 : shadow[i];
-    packed[i] = pack(r * s * LIGHT, g * s * LIGHT, bl * s * LIGHT);
+    let f = s * LIGHT;
+    if (fx) {
+      if (!isLava && x > 1 && y > 1 && x < w - 2 && y < h - 2) { // ambient occlusion: cells below their surroundings get less light
+        const ao = (height[i - 2] + height[i + 2] + height[i - 2 * w] + height[i + 2 * w]) / 4 - height[i];
+        if (ao > 0) f *= 1 - Math.min(ao * 0.04, 0.3);
+      }
+      r *= f; g *= f; bl *= f;
+      if (glowOn && !isLava) { const q = Math.min(glow[i] * 2.5, 1); r += 190 * q; g += 70 * q; bl += 15 * q; }
+      packed[i] = pack(r, g, bl);
+    } else packed[i] = pack(r * f, g * f, bl * f);
   }
   if (!hasMist) return;
   if (now - lastBlur > 100) { lastBlur = now; blur(colR, blurR); blur(colG, blurG); blur(colB, blurB); }
@@ -222,7 +239,7 @@ function render(now) {
   let maxH = 0; for (let i = 0; i < m.n; i++) if (height[i] > maxH) maxH = height[i];
   const k = 1 / (S2 * cam.zoom), extra = Math.ceil(maxH * k) + 2, sy0 = H + extra;
   const o = s2w(0, sy0), e = s2w(0, sy0 - 1), dx = e[0] - o[0], dy = e[1] - o[1], col = s2w(1, sy0), cx = col[0] - o[0], cy = col[1] - o[1];
-  const gridOn = cam.zoom < 0.3, gf = 1 - 1 / (cam.zoom * 255); // original darkens the first pixel of each tile when zoomed in
+  const haze = fxOn(), gridOn = cam.zoom < 0.3, gf = 1 - 1 / (cam.zoom * 255); // original darkens the first pixel of each tile when zoomed in
   for (let sx = 0; sx < W; sx++) {
     const px = o[0] + cx * sx, py = o[1] + cy * sx;
     let t0 = 0, t1 = sy0;
@@ -240,6 +257,10 @@ function render(now) {
         if (ys < 0) ys = 0;
         let c = packed[i];
         if (gridOn && i !== prev) { const v = c; c = pack((v & 255) * gf, (v >> 8 & 255) * gf, (v >> 16 & 255) * gf); }
+        if (haze) { // distant terrain fades a little toward the sky colour
+          const a = 0.3 * (t / sy0) ** 2, q = ys / H, v = c;
+          c = pack((v & 255) + (BG_TOP[0] + (BG_BOT[0] - BG_TOP[0]) * q - (v & 255)) * a, (v >> 8 & 255) + (BG_TOP[1] + (BG_BOT[1] - BG_TOP[1]) * q - (v >> 8 & 255)) * a, (v >> 16 & 255) + (BG_TOP[2] + (BG_BOT[2] - BG_TOP[2]) * q - (v >> 16 & 255)) * a);
+        }
         let p = ys * W + sx;
         for (let Y = ys; Y < ybuf; Y++, p += W) { buf[p] = c; pick[p] = i; }
         ybuf = ys;
@@ -432,7 +453,8 @@ function debugText() {
 // ---------- main loop ----------
 resize();
 { const it = buildMap(+$('size').value); let r; while (!(r = it.next()).done); useMap(r.value); } // first map: build at once
-let last = performance.now(), fpsT = 0, frames = 0;
+const SIM_DT = 0.065;
+let simAcc = 0, last = performance.now(), fpsT = 0, frames = 0;
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1); last = now;
   keyboard(dt);
@@ -440,8 +462,11 @@ function frame(now) {
   applyTool(dt);
   cursor.pwx = cursor.wx; cursor.pwy = cursor.wy;
   if (!settings.paused) {
-    // one step per frame like the original, so water moves at the original's calm pace
-    step(m, Math.min(dt * settings.simSpeed, 0.13), dt);
+    // Fixed-size steps: a step size that changes from frame to frame makes the water ring into tall spikes.
+    simAcc += dt * settings.simSpeed;
+    let n = 0;
+    while (simAcc >= SIM_DT && n < 2) { step(m, SIM_DT, SIM_DT / settings.simSpeed); simAcc -= SIM_DT; n++; }
+    if (n === 2) simAcc = 0; // device too slow: drop time rather than fall further behind
     if ($('spring').checked) { // the original's spring that slowly fills the map with water
       const sc = m.w / 256, x0 = Math.round(100 * sc), y0 = m.h - Math.round(25 * sc), a = 0.5 * 30 * dt * sc * sc; // 0.5 per frame at the original's ~30 fps
       for (let y = y0; y < y0 + 5; y++) for (let x = x0; x < x0 + 5; x++) m.water.d[x + y * m.w] += a;

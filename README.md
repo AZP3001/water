@@ -53,5 +53,8 @@ All graphics effects of the original are kept and use its colours: shadows, wate
 with a 20px Gaussian blur and the background showing through, tile-edge darkening when zoomed in, the debug text
 (**Debug info**) and the million "bouncy balls" droplets (**Bouncy balls**, off by default because they cover the map).
 Each cell is drawn with its own colour like the original (fine detail), and the canvas renders at the screen's real
-resolution so it is not blurry or pixelated. Foam and mist follow the original's rules exactly. The original's water spring is back (**Spring** in settings), the
+resolution so it is not blurry or pixelated. Foam and mist follow the original's rules exactly.
+**Enhanced graphics** (on by default) adds lava glow on nearby ground and water, ambient occlusion in valleys,
+distance haze and a soft vignette. The simulation uses a fixed step size, which fixes the water turning into
+spikes when the frame rate changes, and mist is gently smoothed so steam doesn't form spikes. The original's water spring is back (**Spring** in settings), the
 simulation runs one step per frame like the original, and new maps build a slice per frame with a progress bar and **Cancel**. Not ported: the unfinished GPU code paths.

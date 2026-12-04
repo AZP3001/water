@@ -258,13 +258,26 @@ export function step(m, dt, dtReal) {
   for (let i = 0; i < n; i++) height[i] += lava.d[i];
   simFluid(m, water, height, 9.81, 0, 0.98, dt, [m.susSed, m.susTint, foam]);
   for (let i = 0; i < n; i++) height[i] += water.d[i];
-  if (mist.total > 0 || anyPositive(mist.d)) simFluid(m, mist, height, 9.81, 1, 0.2, dt);
+  if (mist.total > 0 || anyPositive(mist.d)) { simFluid(m, mist, height, 9.81, 1, 0.2, dt); diffuse(m, mist.d, 0.8); }
   for (let i = 0; i < n; i++) height[i] += mist.d[i];
 
   velocity(m, water, vx, vy, 1);
   velocity(m, lava, m.lvx, m.lvy, 1 / 32);
   relax(m, dt);
   erodeAndDeposit(m);
+}
+
+// Mass-conserving smoothing (zero flux through the walls). Steam is born in scattered cells where lava meets
+// water; without this the slow, viscous mist keeps those spots as tall spikes.
+function diffuse(m, d, a) {
+  const { w, h } = m, t = m.tmp; t.set(d);
+  for (let y = B; y < h - B; y++) for (let x = B; x < w - B; x++) {
+    const i = x + y * w, v = t[i];
+    let s = 0;
+    if (x > B) s += t[i - 1] - v; if (x < w - B - 1) s += t[i + 1] - v;
+    if (y > B) s += t[i - w] - v; if (y < h - B - 1) s += t[i + w] - v;
+    d[i] = v + a * 0.25 * s;
+  }
 }
 
 function anyPositive(a) { for (let i = 0; i < a.length; i++) if (a[i] > 0) return true; return false; }

@@ -18,3 +18,16 @@ for (let y = 100; y < 110; y++) for (let x = 100; x < 110; x++) big.water.d[x + 
 for (let i = 0; i < 100; i++) step(big, 0.13, 0.013);
 let vmax = 0, fmax = 0; for (let i = 0; i < big.n; i++) { vmax = Math.max(vmax, Math.hypot(big.vx[i], big.vy[i])); fmax = Math.max(fmax, big.foam[i]); }
 console.log('ok; 256² step ms', ((performance.now() - t) / 100).toFixed(2), 'vmax', vmax.toFixed(2), 'foam max', fmax.toFixed(2), 'spawners', big.spawners.length, 'water', sum(big.water.d).toFixed(0));
+{ // mist smoothing must keep the total amount of mist
+  const { createMap, step } = await import('./sim.js');
+  const k = createMap(32); k.stone.fill(5); for (let i = 0; i < k.n; i++) if (i % 3 === 0 && i % 32 > 2 && i % 32 < 29 && i > 96 && i < 32 * 29) k.mist.d[i] = 3;
+  const before = k.mist.d.reduce((a, b) => a + b, 0); step(k, 0.05, 0); const after = k.mist.d.reduce((a, b) => a + b, 0);
+  assert(Math.abs(after - before) / before < 1e-3, 'mist mass changed');
+}
+{ // water must stay smooth (no checkerboard spikes) at the fixed step size the page uses (SIM_DT in main.js)
+  const { createMap, generateTerrain, step } = await import('./sim.js');
+  const k = createMap(128); generateTerrain(k); let worst = 0;
+  for (let s = 0; s < 300; s++) step(k, 0.065, 0.016);
+  for (let i = 6 * 128; i < k.n - 6 * 128; i++) if (k.water.d[i] > 2 && k.water.d[i + 1] > 2) worst = Math.max(worst, Math.abs(k.height[i] - k.height[i + 1]));
+  assert(worst < 1, 'water surface became spiky: ' + worst);
+}
