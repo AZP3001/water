@@ -881,7 +881,7 @@ static void generateColorMap()
 				float wd = map.water[x + mapPitch].depth;
 				// wet sand under shallow water
 				argb = lerpargb(argb, pallete.black, 0.12f * minf(wd * 4.f, 1.f));
-				argb = lerpargb(argb, pallete.water, 0.45f + 0.45f * (1.f - expf(-wd * 0.5f))); // reads as a body of water; bed shows through only in the shallows // clear: the bed stays visible
+				argb = lerpargb(argb, pallete.water, 0.2f + 0.65f * (1.f - expf(-wd * 0.12f))); // like Stable: clear, the sand shows through as an olive-green tint // clear: the bed stays visible
 				argb = lerpargb(argb, pallete.waterDark, 1.f - expf(-wd * 0.022f));
 
 
@@ -919,8 +919,8 @@ static void generateColorMap()
 
 				// Shoreline: the thinning water at the edge turns bright white; depth is continuous, so the line is smooth
 				{
-					float t = clampf(1.f - wd / 0.35f, 0.f, 1.f);
-					argb = lerpargb(argb, pallete.foam, 0.8f * t * t * (3.f - 2.f * t));
+					float t = clampf(1.f - wd / 0.7f, 0.f, 1.f); // a broad bright foam band, like Stable's shoreline
+					argb = lerpargb(argb, pallete.white, 0.95f * t * t * (3.f - 2.f * t));
 				}
 
 				// Caustics: slow interference pattern, strongest in shallow water

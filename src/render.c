@@ -171,7 +171,7 @@ static void renderColumn(RenderMapBuffer* renderMapBuffer, int x, int yBot, int 
 
     // Zoomed in (a tile covers several pixels): step every pixel and blend height and colour between
     // tiles, so slopes and edges are smooth instead of blocky.
-    if (camZoom < 0.6f)
+    if (0 && camZoom < 0.6f) // smooth path off: Stable's crisp pixels look sharper than the bilinear blur
     {
         const float* H = renderMapBuffer->height;
         const argb_t* C = renderMapBuffer->argb;
