@@ -355,6 +355,7 @@ static void updateInput(){
 					{
 						map.water[(x) + (y) * map.w].depth = maxf(map.water[(x) + (y) * map.w].depth + add * cursor.radius * cursor.radius * cursor.amount * expf(-(r * r) / (s)) / (M_PI * s) * window.time.dTime, 0.f);
                         map.present[(x) + (y) * map.w].water = 1;
+						if (add > 0 && map.foamLevel[(x) + (y) * map.w] < 5.f) map.foamLevel[(x) + (y) * map.w] += 1.5f * cursor.amount * expf(-(r * r) / (s)) * window.time.dTime; // splash, capped
 					}
 					break;
 				case TOOL_SAND:
@@ -610,10 +611,10 @@ static void updateSun()
 
 	float day = smooth01(-0.12f, 0.22f, s);                       // 0 night .. 1 day
 	float golden = (1.f - smooth01(0.0f, 0.42f, fabsf(s))) * smooth01(-0.2f, 0.0f, s); // warm light near the horizon
-	v3 noonSun = {1.00f, 0.96f, 0.88f}, lowSun = {1.00f, 0.58f, 0.30f}, moon = {0.42f, 0.52f, 0.75f};
+	v3 noonSun = {1.06f, 0.95f, 0.80f}, lowSun = {1.00f, 0.56f, 0.28f}, moon = {0.42f, 0.52f, 0.75f};
 	if (s > -0.02f) light.sunColor = v3scale(v3lerp(noonSun, lowSun, golden), 1.05f * smooth01(-0.04f, 0.10f, s));
 	else            light.sunColor = v3scale(moon, 0.38f * smooth01(0.02f, 0.25f, -s));
-	v3 dayAmb = {0.50f, 0.56f, 0.66f}, nightAmb = {0.11f, 0.14f, 0.24f}, duskAmb = {0.55f, 0.42f, 0.45f};
+	v3 dayAmb = {0.40f, 0.42f, 0.48f}, nightAmb = {0.11f, 0.14f, 0.24f}, duskAmb = {0.55f, 0.42f, 0.45f};
 	light.ambient = v3lerp(v3lerp(nightAmb, dayAmb, day), duskAmb, golden * 0.55f);
 	light.glowColor = (v3){1.0f, 0.42f, 0.12f};
 	light.night = 1.f - day;
@@ -650,6 +651,8 @@ static void boxBlur(const float* in, float* out, float* tmp, int w, int h, int r
 	}
 }
 
+static float rippleSlope[MAPW * MAPH]; // fixed wind-ripple slope on sand (lighting only), built once
+static float causticMap[MAPW * MAPH];  // caustic brightness under water, refreshed every 100 ms
 static float sunVis[MAPW * MAPH];   // 0 in shadow .. 1 lit, soft edges
 static float aoMap[MAPW * MAPH];    // ambient occlusion 0.4 .. 1
 static float lavaGlow[MAPW * MAPH]; // how much lava light reaches a tile
@@ -692,6 +695,28 @@ static void generateShadowMap()
 	boxBlur(surf, blurA, blurB, w, h, 6);
 	for (int i = 0; i < w * h; i++){
 		aoMap[i] = clampf(1.f - maxf(blurA[i] - surf[i], 0.f) * 0.05f, 0.45f, 1.f);
+	}
+
+	static int rippleReady = 0;
+	if (!rippleReady){
+		rippleReady = 1;
+		for (int y = 0; y < h; y++) for (int x = 0; x < w; x++){
+			// wavy crests across the wind, warped by noise so they don't look ruled
+			float warp = stb_perlin_noise3(x * 0.04f, y * 0.04f, 3.7f, 0, 0, 0) * 9.f + stb_perlin_noise3(x * 0.15f, y * 0.15f, 1.3f, 0, 0, 0) * 1.5f;
+			float ph = (x * 0.62f + y * 0.38f) * 1.7f + warp;
+			float amp = 0.045f * clampf(0.5f + 0.8f * stb_perlin_noise3(x * 0.03f, y * 0.03f, 9.1f, 0, 0, 0), 0.f, 1.f);
+			rippleSlope[x + y * w] = cosf(ph) * amp * 1.7f;
+		}
+	}
+	// Caustics: ridged noise gives thin bright wandering lines like light focused by surface ripples
+	float ct = (float)fmod(getWindowTime(), 10000.0) * 0.35f;
+	for (int y = 0; y < h; y++) for (int x = 0; x < w; x++){
+		int i = x + y * w;
+		float d = map.water[i].depth;
+		if (d <= 0.05f || d >= 12.f) { causticMap[i] = 0.f; continue; }
+		float c = 1.f - fabsf(stb_perlin_noise3(x * 0.16f, y * 0.16f, ct, 0, 0, 0));
+		float c2 = 1.f - fabsf(stb_perlin_noise3(x * 0.16f + 17.f, y * 0.16f, ct + 5.f, 0, 0, 0));
+		causticMap[i] = powf(c * c2, 7.f);
 	}
 
 	// Lava glow: blurred lava presence, two passes for a smooth falloff
@@ -876,12 +901,7 @@ static void generateColorMap()
 				float depth = map.water[x + mapPitch].depth;
 				if (depth > 0.05f && depth < 12.f)
 				{
-					float t = (float)fmod(causticTime, 10000.0);
-					// ridged noise: thin bright wandering lines like light focused by surface ripples
-					float c = 1.f - fabsf(stb_perlin_noise3(x * 0.16f, y * 0.16f, t * 0.35f, 0, 0, 0));
-					float c2 = 1.f - fabsf(stb_perlin_noise3(x * 0.16f + 17.f, y * 0.16f, t * 0.35f + 5.f, 0, 0, 0));
-					float v = powf(c * c2, 7.f);
-					float k = v * minf(depth * 2.f, 1.f) * (1.f - depth / 12.f) * (1.f - light.night);
+					float k = causticMap[x + mapPitch] * minf(depth * 2.f, 1.f) * (1.f - depth / 12.f) * (1.f - light.night);
 					argb = lerpargb(argb, pallete.waterLight, clampf(k * 0.55f, 0.f, 0.5f));
 				}
 
@@ -1052,12 +1072,17 @@ static void generateColorMap()
 					hx = 0.5f * hx + 0.5f * (surf[xr2 + mapPitch] - surf[xl2 + mapPitch]) * 0.25f;
 					hy = 0.5f * hy + 0.5f * (surf[x + yd2 * map.w] - surf[x + yu2 * map.w]) * 0.25f;
 				}
+				float sandAmt = clampf(map.sand[i] * 0.5f, 0.f, 1.f) * (map.present[i].water ? 0.f : 1.f);
+				if (sandAmt > 0.f){
+					float dr = rippleSlope[i] * sandAmt;
+					hx += dr * 0.62f; hy += dr * 0.38f;
+				}
 				float il = 1.f / sqrtf(hx * hx + hy * hy + 1.f);
 				n = (v3){-hx * il, -hy * il, il};
 			}
 			float ndl = maxf(n.x * light.dir.x + n.y * light.dir.y + n.z * light.dir.z, 0.f);
-			float sky = aoMap[i] * (0.55f + 0.25f * n.z);
-			float sun = ndl * sunVis[i] * 0.78f;
+			float sky = aoMap[i] * (0.62f + 0.25f * n.z);
+			float sun = ndl * sunVis[i] * 0.92f;
 			// map border tiles are stretched into the side walls: light them flat so walls don't streak
 			if (x == 0 || y == 0 || x == map.w - 1 || y == map.h - 1) { sky = 0.62f; sun = 0.30f; }
 			float glow = lavaGlow[i] * (0.35f + 0.9f * light.night);
@@ -1593,6 +1618,9 @@ static void init()
 
 
 
+#ifdef PERF_STATS
+static double perfSim, perfLight, perfColor;
+#endif
 void process(){
 	
 
@@ -1604,7 +1632,11 @@ void process(){
 	simAccumulator = minf(simAccumulator + window.time.dTime, simStep * 3.f); // at most 3 steps per frame
 	while (simAccumulator >= simStep)
 	{
+#ifdef PERF_STATS
+		double ts = getWindowTime(); simulation(simStep); perfSim += getWindowTime() - ts;
+#else
 		PROFILE(simulation(simStep);)
+#endif
 		simAccumulator -= simStep;
 	}
 
@@ -1612,7 +1644,11 @@ void process(){
 	updateSun();
 	if (window.time.tick.ms100 || map.flags.updateShadowMap == true)
 	{
+#ifdef PERF_STATS
+		double ts = getWindowTime(); generateShadowMap(); perfLight += getWindowTime() - ts;
+#else
 		PROFILE(generateShadowMap();)
+#endif
 	}
 	static float skyTimer = 0.f;
 	skyTimer += window.time.dTime;
@@ -1625,7 +1661,11 @@ void process(){
 
 	if (window.time.tick.ms10 || map.flags.updateColorMap == true)
 	{
+#ifdef PERF_STATS
+		double ts = getWindowTime(); generateColorMap(); perfColor += getWindowTime() - ts;
+#else
 		PROFILE(generateColorMap();)
+#endif
 	}
 
 
@@ -1740,7 +1780,15 @@ static int mainLoop()
 		renderMapBuffer.argbBlured[i] = map.argbBlured[i];
 	}
 
+#ifdef PERF_STATS
+	static double tSim, tLight, tColor, tRender, tFrames; static double tPrev = 0;
+	double t0 = getWindowTime();
+#endif
 	PROFILE(render(botLayer, &renderMapBuffer);)
+#ifdef PERF_STATS
+	tRender += getWindowTime() - t0; tFrames++; tSim = perfSim; tLight = perfLight; tColor = perfColor;
+	if (tFrames >= 120){ printf("ms/frame: sim %.2f light %.2f color %.2f render %.2f | frame %.2f\n", 1000*tSim/tFrames, 1000*tLight/tFrames, 1000*tColor/tFrames, 1000*tRender/tFrames, 1000*(getWindowTime()-tPrev)/tFrames); tSim = tLight = tColor = tRender = tFrames = 0; perfSim = perfLight = perfColor = 0; tPrev = getWindowTime(); }
+#endif
 
 	
 	// Render middle layer

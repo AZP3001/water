@@ -679,8 +679,9 @@ int window_run(void)
 		glActiveTexture(GL_TEXTURE0 + i);
 		glBindTexture(GL_TEXTURE_2D, windowShaderTexture[i]);
 
-		//Update texture data
-		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, textureStorage.textures[i].w, textureStorage.textures[i].h, GL_RGBA, GL_UNSIGNED_BYTE, textureStorage.textures[i].frameBuffer);
+		//Update texture data (unused slots have no buffer: uploading NULL spams WebGL errors every frame)
+		if (textureStorage.textures[i].frameBuffer)
+			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, textureStorage.textures[i].w, textureStorage.textures[i].h, GL_RGBA, GL_UNSIGNED_BYTE, textureStorage.textures[i].frameBuffer);
 		
 		glUniform1i(windowShaderUniformloc[i], i);
 	}
