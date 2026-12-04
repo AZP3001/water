@@ -10,6 +10,8 @@
   <body style="background: #121417; color: #e6e6e6">
     <style>
       #canvas { touch-action: none; }
+      /* long-press on touch devices would otherwise select the page text (blue highlight) */
+      body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
       @media (max-width: 1000px), (pointer: coarse) {
         body { margin: 4px; }
         body > div > fieldset { grid-template-columns: 1fr !important; justify-items: center; }
