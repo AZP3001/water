@@ -880,14 +880,14 @@ static void generateColorMap()
 
 				float wd = map.water[x + mapPitch].depth;
 				// wet sand under shallow water
-				argb = lerpargb(argb, pallete.black, 0.22f * minf(wd * 4.f, 1.f));
-				argb = lerpargb(argb, pallete.water, 0.85f * (1.f - expf(-wd * 0.14f))); // clear: the bed stays visible
+				argb = lerpargb(argb, pallete.black, 0.12f * minf(wd * 4.f, 1.f));
+				argb = lerpargb(argb, pallete.water, 0.25f + 0.5f * (1.f - expf(-wd * 0.35f))); // tinted teal even when thin, bed still visible // clear: the bed stays visible
 				argb = lerpargb(argb, pallete.waterDark, 1.f - expf(-wd * 0.022f));
 
 
 				if (map.susSed[x + y * map.w] > 0)
 				{
-					float mud = minf(map.susSed[x + mapPitch] * 0.5f, 0.35f); // muddy water, subtle
+					float mud = minf(map.susSed[x + mapPitch] * 0.2f, 0.1f); // muddy water, only a hint so water stays clear
 					argb.r = lerp(argb.r, pallete.sand.r, mud);
 					argb.g = lerp(argb.g, pallete.sand.g, mud);
 					argb.b = lerp(argb.b, pallete.sand.b, mud);
@@ -910,9 +910,20 @@ static void generateColorMap()
 					float avg = 0.25f * (map.height[i0+1] + map.water[i0+1].depth + map.height[i0-1] + map.water[i0-1].depth
 					                   + map.height[i0+map.w] + map.water[i0+map.w].depth + map.height[i0-map.w] + map.water[i0-map.w].depth);
 					float cv = sC - avg;
-					float depthOk = minf(wd * 0.5f, 1.f);
+					float gxs = map.height[i0+1] + map.water[i0+1].depth - map.height[i0-1] - map.water[i0-1].depth;
+					float gys = map.height[i0+map.w] + map.water[i0+map.w].depth - map.height[i0-map.w] - map.water[i0-map.w].depth;
+					float depthOk = minf(wd * 0.5f, 1.f) * clampf(1.f - (fabsf(gxs) + fabsf(gys)) * 2.f, 0.f, 1.f);
 					argb = lerpargb(argb, pallete.waterLight, clampf(cv * 2.5f, 0.f, 0.35f) * depthOk);
 					argb = lerpargb(argb, pallete.waterDark, clampf(-cv * 1.5f, 0.f, 0.2f) * depthOk);
+				}
+
+				// Shoreline: a crisp bright line where the water's edge meets dry ground
+				if (x > 1 && y > 1 && x < map.w - 2 && y < map.h - 2){
+					int i0 = x + mapPitch;
+					int edge = !map.present[i0+1].water + !map.present[i0-1].water + !map.present[i0+map.w].water + !map.present[i0-map.w].water;
+					int edge2 = !map.present[i0+2].water + !map.present[i0-2].water + !map.present[i0+2*map.w].water + !map.present[i0-2*map.w].water;
+					if (edge) argb = lerpargb(argb, pallete.foam, minf(0.45f + 0.15f * edge, 0.8f));
+					else if (edge2) argb = lerpargb(argb, pallete.foam, 0.25f); // soft second row: a line, not dots
 				}
 
 				// Caustics: slow interference pattern, strongest in shallow water
@@ -1121,7 +1132,7 @@ static void generateColorMap()
 				float ndv = maxf(n.x * v.x + n.y * v.y + n.z * v.z, 0.f);
 				float fres = 0.02f + 0.98f * powf(1.f - ndv, 5.f);
 				float depthK = minf(map.water[i].depth * 0.5f, 1.f);
-				float refl = minf(fres * 1.6f, 0.65f) * depthK;
+				float refl = minf(fres * 1.2f, 0.3f) * depthK; // modest: strong sky reflection made water look grey
 				r = r + (skyBottom.r * (0.35f + 0.65f * (1.f - light.night)) - r) * refl;
 				g = g + (skyBottom.g * (0.35f + 0.65f * (1.f - light.night)) - g) * refl;
 				b = b + (skyBottom.b * (0.35f + 0.65f * (1.f - light.night)) - b) * refl;
