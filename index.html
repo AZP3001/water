@@ -10,6 +10,17 @@
   <body style="background: #121417; color: #e6e6e6">
     <style>
       #canvas { touch-action: none; }
+      /* GPU upscaled copy of the game image at the screen's real pixel density; clicks pass through to the game */
+      #hd { position: absolute; pointer-events: none; display: none; }
+      #touchPad { position: absolute; right: 8px; bottom: 8px; display: none; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 60%; }
+      #touchPad button { width: 48px; height: 48px; border-radius: 24px; border: 1px solid #fff6; background: #0008; color: #fff; font-size: 22px; touch-action: none; }
+      #touchPad button:active, #touchPad button.on { background: #fff4; }
+      #touchPad #touchMode2 { width: auto; padding: 0 14px; font-size: 16px; }
+      /* big view: the game fills the screen, settings hidden */
+      body.focus > div > fieldset > div { display: none; }
+      body.focus #canvas { width: min(100vw - 12px, 100vh - 12px) !important; height: auto !important; }
+      body.focus { margin: 0; }
+      body.focus > div > fieldset { border: 0; padding: 0; }
       /* long-press on touch devices would otherwise select the page text (blue highlight) */
       /* no double-tap/pinch page zoom; pinches belong to the game camera */
       html, body { touch-action: pan-x pan-y; }
@@ -30,8 +41,17 @@
     <!-- Create the canvas that the C++ code will draw into -->
 		<div style = "display: flex; justify-content: center;">
       <fieldset style = "display: grid; grid-template-columns: auto auto; margin: 0;">
-        <fieldset style="padding: 1px;">
+        <fieldset id="view" style="padding: 1px; position: relative;">
           <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+          <canvas id="hd"></canvas>
+          <div id="touchPad">
+            <button data-key="q" title="Rotate left">&#x27F2;</button>
+            <button data-key="e" title="Rotate right">&#x27F3;</button>
+            <button data-key="r" title="Zoom in">+</button>
+            <button data-key="f" title="Zoom out">&minus;</button>
+            <button id="touchMode2" title="Add / remove">Add</button>
+            <button id="focusBtn" title="Big view">&#x26F6;</button>
+          </div>
 
         </fieldset>
         <div style="display: grid; grid-template-rows: auto auto; gap: 10px; align-content: start;">
@@ -40,7 +60,7 @@
             <button id="touchMode" type="button" style="display:none">Touch: Add</button>
             <div>
               <input type="range" id="toolAmountSlider" 
-                  name="toolAmountAmount" min="1" max="10" value="10" step="1"
+                  name="toolAmountAmount" min="1" max="50" value="10" step="1"
                   oninput="toolAmountAmount.value=toolAmountSlider.value; changeToolAmount_cwrap(toolAmountSlider.value)">                                                       
               <output name="ToolAmountAmount" id="toolAmountAmount" for="toolAmountSlider">10</output>
               <label for="toolAmountAmount">Amount</label>
@@ -133,6 +153,37 @@
               <output name="TimeOfDayAmount" id="timeOfDayAmount" for="timeOfDaySlider">08:00</output>
               <label for="timeOfDaySlider">Time of day</label>
             </div>
+            <div><input type="checkbox" id="dayCycle"> <label for="dayCycle">Day/night cycle</label></div>
+          </fieldset>
+          <fieldset>
+            <legend>Presets</legend>
+            <select id="preset">
+              <option value="">Choose a preset…</option>
+              <option value="sunnyDesert">Sunny desert</option>
+              <option value="beachSunset">Beach at sunset</option>
+              <option value="morningStream">Morning stream</option>
+              <option value="duskRiver">River at dusk</option>
+              <option value="mountainLake">Mountain lake</option>
+              <option value="volcano">Volcano at dusk</option>
+              <option value="dunes">Endless dunes</option>
+              <option value="rockyCanyon">Rocky canyon</option>
+              <option value="foggyValley">Foggy valley</option>
+              <option value="flood">Flash flood</option>
+            </select>
+            <button onclick="applyPreset(preset.value)">Apply</button>
+          </fieldset>
+          <fieldset>
+            <legend>Graphics</legend>
+            <select id="gfx">
+              <option value="off">Original</option>
+              <option value="enhanced" selected>Enhanced</option>
+              <option value="vivid">Vivid</option>
+              <option value="cinematic">Cinematic</option>
+            </select>
+            <div>
+              <input type="range" id="sharpSlider" min="0" max="1" value="0.3" step="0.05">
+              <label for="sharpSlider">Sharpness</label>
+            </div>
           </fieldset>
         </div>
       </fieldset>
@@ -151,6 +202,11 @@
           return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
         }
 
+        // keep the game's last frame readable, so the HD upscaler never copies an empty buffer between game frames
+        (function () { var orig = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+            if (this.id === 'canvas' && /webgl/.test(type)) { attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true }); }
+            return orig.call(this, type, attrs); }; })();
         var canv = document.getElementById('canvas');
         var Module = {
           onRuntimeInitialized: function() {
@@ -271,6 +327,151 @@
         var lastTap = 0;
         document.addEventListener('touchend', function (e) { var n = Date.now(); if (n - lastTap < 300 && e.target.tagName !== 'INPUT') e.preventDefault(); lastTap = n; }, { passive: false });
       })();
+    </script>
+    <script type='text/javascript'>
+      // ---- HD upscaler: copies each game frame into a WebGL canvas at the screen's pixel density,
+      // with bicubic upscaling, contrast-adaptive sharpening and colour grading. Falls back to the plain game image.
+      (function () {
+        var game = document.getElementById('canvas'), hd = document.getElementById('hd'), gfx = document.getElementById('gfx'), sharp = document.getElementById('sharpSlider');
+        var saved = localStorage.sandboxGfx; if (saved) gfx.value = saved;
+        if (localStorage.sandboxSharp) sharp.value = localStorage.sandboxSharp;
+        gfx.onchange = function () { localStorage.sandboxGfx = gfx.value; };
+        sharp.oninput = function () { localStorage.sandboxSharp = sharp.value; };
+        var gl = hd.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: false });
+        if (!gl) return;
+        var vs = 'attribute vec2 p; varying vec2 uv; void main(){ uv = vec2(p.x, -p.y) * 0.5 + 0.5; gl_Position = vec4(p, 0., 1.); }';
+        var fs = [
+          'precision highp float; varying vec2 uv; uniform sampler2D t; uniform vec2 sz; uniform float sh, con, sat, vig, warm;',
+          // Catmull-Rom bicubic in 9 bilinear taps
+          'vec3 bicubic(vec2 u){ vec2 p = u*sz - 0.5, f = fract(p), i = floor(p);',
+          ' vec2 w0 = f*(-0.5+f*(1.-0.5*f)), w1 = 1.+f*f*(-2.5+1.5*f), w2 = f*(0.5+f*(2.-1.5*f)), w3 = f*f*(-0.5+0.5*f);',
+          ' vec2 w12 = w1+w2, o12 = w2/w12, t0 = (i-0.5)/sz, t3 = (i+2.5)/sz, t12 = (i+0.5+o12)/sz;',
+          ' vec3 c = (texture2D(t, vec2(t0.x,t0.y)).rgb*w0.x + texture2D(t, vec2(t12.x,t0.y)).rgb*w12.x + texture2D(t, vec2(t3.x,t0.y)).rgb*w3.x)*w0.y',
+          '  + (texture2D(t, vec2(t0.x,t12.y)).rgb*w0.x + texture2D(t, vec2(t12.x,t12.y)).rgb*w12.x + texture2D(t, vec2(t3.x,t12.y)).rgb*w3.x)*w12.y',
+          '  + (texture2D(t, vec2(t0.x,t3.y)).rgb*w0.x + texture2D(t, vec2(t12.x,t3.y)).rgb*w12.x + texture2D(t, vec2(t3.x,t3.y)).rgb*w3.x)*w3.y;',
+          ' return max(c, 0.); }',
+          'void main(){ vec2 px = 1./sz; vec3 c = bicubic(uv);',
+          // contrast-adaptive sharpening: strong on soft detail, gentle on hard edges (no halos)
+          ' vec3 n = texture2D(t, uv+vec2(0.,-px.y)).rgb, s = texture2D(t, uv+vec2(0.,px.y)).rgb, e = texture2D(t, uv+vec2(px.x,0.)).rgb, w = texture2D(t, uv+vec2(-px.x,0.)).rgb;',
+          ' vec3 mn = min(min(min(n,s),min(e,w)),c), mx = max(max(max(n,s),max(e,w)),c);',
+          ' vec3 amp = sqrt(clamp(min(mn, 1.-mx)/max(mx, 1e-3), 0., 1.));',
+          ' vec3 wt = -amp * mix(0.08, 0.2, sh) * sh * 1.6;',
+          ' c = clamp((c + (n+s+e+w)*wt) / (1. + 4.*wt), 0., 1.);',
+          // grade
+          ' float l = dot(c, vec3(0.299,0.587,0.114));',
+          ' c = mix(vec3(l), c, sat);',
+          ' c = (c - 0.5) * con + 0.5;',
+          ' c *= vec3(1.+warm, 1., 1.-warm);',
+          ' vec2 q = uv - 0.5; c *= 1. - vig * dot(q,q) * 1.6;',
+          ' gl_FragColor = vec4(clamp(c,0.,1.), 1.); }'].join('\n');
+        function sh(type, src) { var o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(o)); return o; }
+        var prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+        gl.useProgram(prog);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+        var loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        var tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        var U = {}; ['sz','sh','con','sat','vig','warm'].forEach(function (k) { U[k] = gl.getUniformLocation(prog, k); });
+        var looks = { enhanced: [1.06, 1.12, 0.10, 0.0], vivid: [1.12, 1.3, 0.12, 0.02], cinematic: [1.15, 1.05, 0.35, 0.04] }; // contrast, saturation, vignette, warmth
+        var failed = false;
+        (function frame() {
+          requestAnimationFrame(frame);
+          var on = gfx.value !== 'off' && !failed && game.width > 0;
+          hd.style.display = on ? 'block' : 'none';
+          if (!on) return;
+          var dpr = Math.min(window.devicePixelRatio || 1, 3), cw = game.clientWidth, ch = game.clientHeight;
+          hd.style.left = game.offsetLeft + 'px'; hd.style.top = game.offsetTop + 'px'; hd.style.width = cw + 'px'; hd.style.height = ch + 'px';
+          var W = Math.round(cw * dpr), H = Math.round(ch * dpr);
+          if (hd.width !== W || hd.height !== H) { hd.width = W; hd.height = H; }
+          try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, game); }
+          catch (e) { failed = true; console.warn('HD upscaler off:', e); return; }
+          var L = looks[gfx.value];
+          gl.viewport(0, 0, W, H);
+          gl.uniform2f(U.sz, game.width, game.height); gl.uniform1f(U.sh, +sharp.value);
+          gl.uniform1f(U.con, L[0]); gl.uniform1f(U.sat, L[1]); gl.uniform1f(U.vig, L[2]); gl.uniform1f(U.warm, L[3]);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        })();
+      })();
+
+      // ---- Presets: map type, generator settings, time of day and a matching tool
+      function setSlider(id, v, fn) { var el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input')); }
+      function pickTool(name) { var el = document.getElementById(name); el.checked = true; window['selectTool' + name + '_cwrap'](); }
+      var presets = {
+        sunnyDesert:   { map: 'gen', sand: 0.9, detail: 0.6, x: 120, y: 40,  time: 13,   tool: 'Water', amount: 20 },
+        beachSunset:   { map: 'beach',                                         time: 18.6, tool: 'Water', amount: 10 },
+        morningStream: { map: 'stream',                                        time: 7.6,  tool: 'Water', amount: 30, pour: [0.5, 0.25, 3000] },
+        duskRiver:     { map: 'stream',                                        time: 18.2, tool: 'Water', amount: 30, pour: [0.5, 0.25, 3000] },
+        mountainLake:  { map: 'gen', sand: 0.35, detail: 1.0, x: 310, y: 140, time: 10,   tool: 'Water', amount: 50, radius: 40, pour: [0.5, 0.55, 4000] },
+        volcano:       { map: 'gen', sand: 0.2, detail: 1.0, x: 640, y: 520,  time: 17.8, tool: 'Lava',  amount: 30, pour: [0.5, 0.35, 3000] },
+        dunes:         { map: 'gen', sand: 1.0, detail: 0.3, x: 820, y: 900, time: 16.5, tool: 'Sand',  amount: 15 },
+        rockyCanyon:   { map: 'gen', sand: 0.25, detail: 1.0, x: 455, y: 75, time: 14.5, tool: 'Water', amount: 50, pour: [0.45, 0.3, 3000] },
+        foggyValley:   { map: 'gen', sand: 0.4, detail: 0.8, x: 210, y: 660, time: 7.0,  tool: 'Mist',  amount: 40, radius: 60, pour: [0.5, 0.5, 3000] },
+        flood:         { map: 'gen', sand: 0.6, detail: 0.9, x: 50,  y: 330, time: 12,   tool: 'Water', amount: 50, radius: 60, pour: [0.4, 0.3, 5000] }
+      };
+      // press the mouse on the game for a moment at a spot (fractions of the canvas), so a preset starts with water/lava/mist flowing
+      function pour(fx, fy, ms) {
+        var c = document.getElementById('canvas'), r = c.getBoundingClientRect();
+        var o = { bubbles: true, cancelable: true, clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, button: 0 };
+        c.dispatchEvent(new MouseEvent('mousemove', o)); c.dispatchEvent(new MouseEvent('mousedown', Object.assign({ buttons: 1 }, o)));
+        setTimeout(function () { c.dispatchEvent(new MouseEvent('mouseup', o)); }, ms);
+      }
+      function applyPreset(name) {
+        var p = presets[name]; if (!p) return;
+        if (p.map === 'gen') {
+          setSlider('sandHeightSlider', p.sand); setSlider('mapGenDetailSlider', p.detail);
+          setSlider('mapGenXSlider', p.x); setSlider('mapGenYSlider', p.y);
+          generateMap_cwrap();
+        } else if (p.map === 'beach') generateBeachMap_cwrap(); else generateStreamMap_cwrap();
+        setSlider('timeOfDaySlider', p.time);
+        pickTool(p.tool);
+        setSlider('toolAmountSlider', p.amount); setSlider('toolRadiusSlider', p.radius || 15);
+        if (p.pour) setTimeout(function () { pour(p.pour[0], p.pour[1], p.pour[2]); }, 300);
+      }
+
+      // ---- Day/night cycle: one full day every 4 minutes
+      (function () {
+        var box = document.getElementById('dayCycle'), last = performance.now();
+        box.checked = localStorage.sandboxDayCycle === '1';
+        box.onchange = function () { localStorage.sandboxDayCycle = box.checked ? '1' : '0'; };
+        (function tick(now) {
+          requestAnimationFrame(tick);
+          var dt = (now - last) / 1000; last = now;
+          if (!box.checked || dt > 1) return;
+          var s = document.getElementById('timeOfDaySlider');
+          s.value = (+s.value + dt * 24 / 240) % 24; s.dispatchEvent(new Event('input'));
+        })(last);
+      })();
+
+      // ---- On-screen touch buttons: hold to rotate/zoom, Add/Remove toggle, big view
+      (function () {
+        var pad = document.getElementById('touchPad');
+        if (!('ontouchstart' in window)) return;
+        pad.style.display = 'flex';
+        document.getElementById('touchMode').style.display = 'none';
+        function key(k, down) {
+          var code = k.toUpperCase().charCodeAt(0), ev = new KeyboardEvent(down ? 'keydown' : 'keyup', { key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true });
+          Object.defineProperty(ev, 'keyCode', { get: function () { return code; } });
+          Object.defineProperty(ev, 'which', { get: function () { return code; } });
+          document.dispatchEvent(ev);
+        }
+        pad.querySelectorAll('[data-key]').forEach(function (b) {
+          var k = b.dataset.key;
+          function up(e) { e.preventDefault(); b.classList.remove('on'); key(k, false); }
+          b.addEventListener('touchstart', function (e) { e.preventDefault(); b.classList.add('on'); key(k, true); }, { passive: false });
+          b.addEventListener('touchend', up, { passive: false }); b.addEventListener('touchcancel', up, { passive: false });
+        });
+        var m = document.getElementById('touchMode2'), old = document.getElementById('touchMode');
+        m.addEventListener('touchend', function (e) { e.preventDefault(); old.onclick.call(old); var rem = /Remove/.test(old.textContent); m.textContent = rem ? 'Remove' : 'Add'; m.classList.toggle('on', rem); }, { passive: false });
+      })();
+      document.getElementById('focusBtn').addEventListener('click', function () {
+        var on = document.body.classList.toggle('focus');
+        var el = document.documentElement;
+        if (on && el.requestFullscreen) el.requestFullscreen().catch(function () {});
+        else if (!on && document.fullscreenElement) document.exitFullscreen();
+      });
     </script>
 </body>
 </html>

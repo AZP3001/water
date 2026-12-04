@@ -20,7 +20,14 @@ Written in C with SDL2 and compiled to WebAssembly with Emscripten. Based on [Sa
 | Zoom | R / F | Pinch |
 | Pick tool | 1–6, or the Tool panel | Tool panel |
 
-Settings also has brush amount and radius, terrain generation (Generate, Stream, Beach), and the time of day.
+On phones and tablets, on-screen buttons rotate and zoom (hold them), switch Add/Remove, and open a big full-screen view.
+
+Settings also has:
+- **Tool:** brush amount (1–50) and radius.
+- **Map generation:** Generate, Stream and Beach.
+- **Environment:** time of day, plus an optional day/night cycle.
+- **Presets:** ten ready-made scenes, such as Beach at sunset, Volcano at dusk and Flash flood.
+- **Graphics:** Original, Enhanced, Vivid or Cinematic, plus a Sharpness slider. These upscale the game image on your GPU to your screen's full pixel density, sharpen it and colour-grade it.
 
 ## Project layout
 
