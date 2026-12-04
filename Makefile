@@ -46,7 +46,7 @@ LFLAGS += -Wl,-O3,--strip-debug,--as-needed #-flto -fuse-linker-plugin
 
 EMSFLAGS = -sEXPORTED_RUNTIME_METHODS=cwrap -sTOTAL_MEMORY=536870912 -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 \
             -sUSE_SDL_TTF=2 -sUSE_WEBGL2=1 -sFULL_ES3=1 -sMAX_WEBGL_VERSION=2 -sASSERTIONS -sGL_ASSERTIONS \
-            -sSTACK_SIZE=1048576 --emrun
+            -sSTACK_SIZE=1048576
 
 # Get all source and object files
 NATIVE_SRCS = $(notdir $(wildcard $(SRCDIR)/*.c))

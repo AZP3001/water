@@ -1,118 +1,218 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#192f38">
-<title>Sandbox – water, sand &amp; lava</title>
-<style>
-  :root { --bg: #192f38; --panel: rgba(16, 28, 34, .86); --fg: #e8f0f2; --muted: #9fb3ba; --accent: #4c8a85; --warn: #c4513a; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  #canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none;
-    background: linear-gradient(rgb(25, 47, 56), rgb(222, 245, 254)); cursor: crosshair; }
-  #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 1; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, .32)); }
-  body:not(.fx) #vignette { display: none; }
-  .bar { z-index: 2; position: fixed; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px;
-    background: var(--panel); backdrop-filter: blur(6px); border-radius: 14px; padding: 8px; width: min(760px, calc(100% - 16px)); box-shadow: 0 4px 20px #0006; }
-  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
-  .tools { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; justify-content: safe center; }
-  .tools label { flex: 0 0 auto; }
-  .tools input { position: absolute; opacity: 0; pointer-events: none; }
-  .tools span, button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 40px; min-width: 44px; padding: 0 10px;
-    border-radius: 10px; border: 1px solid #ffffff22; background: #ffffff10; color: var(--fg); font: inherit; cursor: pointer; user-select: none; }
-  .tools input:checked + span { background: var(--accent); border-color: #ffffff66; }
-  .tools input:focus-visible + span, button:focus-visible { outline: 2px solid #fff; }
-  button.on { background: var(--accent); }
-  button.remove { background: var(--warn); }
-  .sliders { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 8px; align-items: center; flex: 1 1 260px; }
-  input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
-  output { min-width: 2.5em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-  #panel { z-index: 2; display: none; position: fixed; right: 10px; top: max(10px, env(safe-area-inset-top)); width: min(320px, calc(100% - 20px)); max-height: calc(100% - 200px); overflow: auto;
-    background: var(--panel); backdrop-filter: blur(6px); border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 20px #0006; }
-  .panel-open #panel { display: block; }
-  #panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 10px 0 6px; }
-  #panel h2:first-child { margin-top: 0; }
-  #panel .sliders { grid-template-columns: 6.5em 1fr auto; }
-  #panel .row { justify-content: flex-start; margin-top: 6px; }
-  select { background: #ffffff10; color: var(--fg); border: 1px solid #ffffff22; border-radius: 8px; min-height: 36px; padding: 0 6px; font: inherit; }
-  select option { background: var(--bg); }
-  .top { z-index: 2; position: fixed; left: 10px; top: max(10px, env(safe-area-inset-top)); display: flex; gap: 8px; align-items: center; }
-  #dbg { z-index: 2; position: fixed; left: 10px; top: 34px; margin: 0; color: #fff; text-shadow: 0 1px 2px #000; font: 12px monospace; pointer-events: none; }
-  #genBox { position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 3; display: flex; gap: 10px; align-items: center;
-    background: var(--panel); backdrop-filter: blur(6px); border-radius: 12px; padding: 8px 10px; box-shadow: 0 4px 20px #0006; }
-  #genBox[hidden] { display: none; }
-  #genBar { width: min(40vw, 220px); height: 10px; accent-color: var(--accent); }
-  #fps { color: #fff; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
-  #panelToggle { background: var(--panel); position: fixed; right: 10px; top: max(10px, env(safe-area-inset-top)); z-index: 2; }
-  .panel-open #panelToggle { right: min(340px, calc(100% - 60px)); }
-  .help { color: var(--muted); font-size: 12px; line-height: 1.5; }
-  kbd { background: #ffffff18; border-radius: 4px; padding: 0 4px; font: 11px monospace; }
-  @media (max-width: 560px) { .tools label { flex: 1 1 0; } .tools span { padding: 0; min-width: 36px; width: 100%; } .tools b { display: none; } .bar { padding: 6px; } }
-  @media (pointer: coarse) { .desk { display: none; } }
-  @media (pointer: fine) { .touch { display: none; } }
-</style>
-</head>
-<body>
-<div id="vignette" aria-hidden="true"></div>
-<canvas id="canvas" aria-label="Sandbox terrain. Drag to add the selected material."></canvas>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sandbox</title>
+    <style>
+      /* Mobile: fit the 800x800 canvas to the screen and stack the panels */
+      #canvas { touch-action: none; }
+      #mobileControls { display: none; }
+      @media (max-width: 900px) {
+        body { margin: 4px; }
+        body > div > fieldset { grid-template-columns: 1fr !important; }
+        #canvas { width: 100% !important; height: auto !important; }
+      }
+      @media (pointer: coarse) {
+        #mobileControls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+        #mobileControls button { min-height: 44px; font-size: 16px; touch-action: none; user-select: none; -webkit-user-select: none; }
+      }
+    </style>
+  </head>
+  <body style="background: rgb(236, 240, 241)">
 
-<div class="top"><span id="fps"></span></div>
-<pre id="dbg"></pre>
-<div id="genBox" hidden role="status" aria-live="polite"><span>Generating map… <b id="genPct">0%</b></span><progress id="genBar" max="1" value="0"></progress><button id="genCancel">Cancel</button></div>
-<button id="panelToggle" aria-expanded="false" aria-controls="panel" title="Settings">⚙</button>
+    <!-- Create the canvas that the C++ code will draw into -->
+		<div style = "display: flex; justify-content: center;">
+      <fieldset style = "display: grid; grid-template-columns: auto auto; margin: 0;">
+        <fieldset style="padding: 1px;">
+          <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
 
-<div class="bar">
-  <div class="tools" role="radiogroup" aria-label="Tool">
-    <label title="Stone (1)"><input type="radio" name="tool" value="stone"><span>🪨<b>Stone</b></span></label>
-    <label title="Sand (2)"><input type="radio" name="tool" value="sand"><span>🏖<b>Sand</b></span></label>
-    <label title="Water (3)"><input type="radio" name="tool" value="water" checked><span>💧<b>Water</b></span></label>
-    <label title="Lava (4)"><input type="radio" name="tool" value="lava"><span>🌋<b>Lava</b></span></label>
-    <label title="Mist (5)"><input type="radio" name="tool" value="mist"><span>🌫<b>Mist</b></span></label>
-    <label title="Foam (6)"><input type="radio" name="tool" value="foam"><span>🫧<b>Foam</b></span></label>
-    <label title="Wind: drag in a direction (7)"><input type="radio" name="tool" value="wind"><span>🌬<b>Wind</b></span></label>
-    <label title="Erode (8)"><input type="radio" name="tool" value="erode"><span>⛏<b>Erode</b></span></label>
-  </div>
-  <div class="row">
-    <button id="mode" title="Add or remove (X). Right mouse button removes.">＋ Add</button>
-    <button id="move" aria-pressed="false" title="Drag moves the camera instead of painting">✋ Move</button>
-    <div class="sliders">
-      <label for="radius">Size</label><input type="range" id="radius" min="2" max="60" value="15"><output id="radiusOut"></output>
-      <label for="amount">Strength</label><input type="range" id="amount" min="1" max="10" value="10"><output id="amountOut"></output>
+        </fieldset>
+        <div style="display: grid; grid-template-rows: auto auto; gap: 10px; align-content: start;">
+          <fieldset id="mobileControls">
+            <legend>Touch controls</legend>
+            <button data-key="q">⟲ Rotate</button><button data-key="e">Rotate ⟳</button><button data-key="r">＋ Zoom</button><button data-key="f">－ Zoom</button>
+            <button data-key="a">←</button><button data-key="w">↑</button><button data-key="s">↓</button><button data-key="d">→</button>
+            <button id="touchMode" style="grid-column: span 4">Touch adds (tap to switch to remove)</button>
+          </fieldset>
+          <fieldset>
+            <legend>Tool</legend>
+            <div>
+              <input type="range" id="toolAmountSlider" 
+                  name="toolAmountAmount" min="1" max="10" value="10" step="1"
+                  oninput="toolAmountAmount.value=toolAmountSlider.value; changeToolAmount_cwrap(toolAmountSlider.value)">                                                       
+              <output name="ToolAmountAmount" id="toolAmountAmount" for="toolAmountSlider">10</output>
+              <label for="toolAmountAmount">Amount</label>
+            </div>
+
+            <div>
+              <input type="range" id="toolRadiusSlider" 
+                  name="toolRadiusSlider" min="5" max="100" value="15" step="1"
+                  oninput="toolRadiusAmount.value=toolRadiusSlider.value; changeToolRadius_cwrap(toolRadiusSlider.value)">                                                       
+              <output name="ToolRadiusAmount" id="toolRadiusAmount" for="toolRadiusSlider">15</output>
+              <label for="toolRadiusAmount">Radius</label>
+            </div>
+
+
+            <div class="button" onclick="selectToolStone_cwrap()">
+              <input type="radio" id="Stone" name="check-substitution-2" />
+              <label for="Stone">Stone</label>
+            </div>
+            <div class="button" onclick="selectToolSand_cwrap()" >
+              <input type="radio" id="Sand" name="check-substitution-2" />
+              <label for="Sand">Sand</label>
+            </div>
+            <div class="button" onclick="selectToolWater_cwrap()">
+              <input type="radio" id="Water" name="check-substitution-2" />
+              <label for="Water">Water</label>
+            </div>
+            <div class="button" onclick="selectToolLava_cwrap()">
+              <input type="radio" id="Lava" name="check-substitution-2" />
+              <label for="Lava">Lava</label>
+            </div>
+            <div class="button" onclick="selectToolMist_cwrap()">
+              <input type="radio" id="Mist" name="check-substitution-2" />
+              <label for="Mist">Mist</label>
+            </div>
+            <div class="button" onclick="selectToolFoam_cwrap()">
+              <input type="radio" id="Foam" name="check-substitution-2" />
+              <label for="Foam">Foam</label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Map generation</legend>
+            <div>
+              <input type="range" id="mapGenDetailSlider" 
+                  name="mapGenDetailSlider" min="0.1" max="1.0" value="1.0" step="0.1"
+                  oninput="mapGenDetailAmount.value=mapGenDetailSlider.value; changeMapGenDetail_cwrap(mapGenDetailSlider.value)">                                                       
+              <output name="mapGenDetailAmount" id="mapGenDetailAmount" for="toolRadiusSlider" style="color:transparent;">9</output>
+              <label for="mapGenDetailAmount">Detail</label>
+            </div>
+            <div>
+              <input type="range" id="sandHeightSlider" 
+                  name="sandHeightSlider" min="0" max="1" value="0.4" step="0.01"
+                  oninput="sandHeightAmount.value=sandHeightSlider.value; changeSandHeight_cwrap(sandHeightSlider.value)">                                                       
+              <output name="sandHeightAmount" id="sandHeightAmount" for="sandHeightSlider" >0.4</output>
+              <label for="sandHeightAmount">Sand</label>
+            </div>
+            <fieldset>
+              <legend>Coordinates</legend>
+              <div>
+                <input type="range" id="mapGenXSlider"
+                    name="mapGenXSlider" min="0" max="1000" value="0" step="1"
+                    oninput="mapGenXAmount.value=mapGenXSlider.value; changemapGenX_cwrap(mapGenXSlider.value)">                                                       
+                <output name="mapGenXlAmount" id="mapGenXAmount" for="mapGenXSlider" >0</output>
+                <label for="mapGenXAmount">X</label>
+              </div>
+              <div>
+                <input type="range" id="mapGenYSlider" 
+                    name="mapGenYSlider" min="0" max="1000" value="0" step="1"
+                    oninput="mapGenYAmount.value=mapGenYSlider.value; changemapGenY_cwrap(mapGenYSlider.value)">                                                       
+                <output name="mapGenYAmount" id="mapGenYAmount" for="mapGenYSlider" >0</output>
+                <label for="mapGenYAmount">Y</label>
+              </div>
+            </fieldset>
+            <div>
+              <div >
+                <button onclick="generateMap_cwrap()">Generate</button>
+                <input type="checkbox" id="autoGenerateCheckbox" onInput="setAutoGenerate_cwrap(autoGenerateCheckbox.checked)"> Autogenerate
+                
+              </div>
+
+            </div>
+          </fieldset>
+        </div>
+      </fieldset>
+    	
     </div>
-  </div>
-</div>
+    <div id="loadingDiv">Loading...</div>
+    <!-- Allow the C++ to access the canvas element --> 
+    <script type='text/javascript'>
+      //Needed for keyboard to work on itch
+      window.onload = function () { window.focus(); }
+      window.onclick = function () { window.focus(); }
 
-<aside id="panel" aria-label="Settings">
-  <h2>Simulation</h2>
-  <div class="row"><button id="pause">❚❚ Pause</button><button id="recenter">⌖ Recenter</button><label><input type="checkbox" id="debug"> Debug info</label><label><input type="checkbox" id="balls"> Bouncy balls</label><label><input type="checkbox" id="spring" checked> Spring</label><label><input type="checkbox" id="fx" checked> Enhanced graphics</label></div>
-  <div class="sliders" style="margin-top:6px">
-    <label for="speed">Speed</label><input type="range" id="speed" min="1" max="20" value="4"><output id="speedOut"></output>
-    <label for="sun">Sun</label><input type="range" id="sun" min="0" max="6.283" step="0.01" value="0.5236"><output></output>
-  </div>
-  <h2>Terrain</h2>
-  <div class="sliders">
-    <label for="detail">Detail</label><input type="range" id="detail" min="0" max="1" step="0.1" value="1"><output id="detailOut"></output>
-    <label for="sandLevel">Sand level</label><input type="range" id="sandLevel" min="0" max="1" step="0.01" value="0.4"><output id="sandLevelOut"></output>
-    <label for="seaLevel">Water level</label><input type="range" id="seaLevel" min="0" max="0.8" step="0.01" value="0.5"><output id="seaLevelOut"></output>
-    <label for="genX">Offset X</label><input type="range" id="genX" min="0" max="1000" value="0"><output id="genXOut"></output>
-    <label for="genY">Offset Y</label><input type="range" id="genY" min="0" max="1000" value="0"><output id="genYOut"></output>
-    <label for="size">Map size</label>
-    <select id="size"><option>128</option><option selected>256</option><option>384</option><option value="512">512 (slow on phones)</option></select><span></span>
-  </div>
-  <div class="row">
-    <button id="generate">Generate (B)</button>
-    <button id="erodeAll">Erode all (I)</button>
-    <label><input type="checkbox" id="auto"> Auto</label>
-  </div>
-  <h2>Controls</h2>
-  <p class="help touch">One finger paints. Two fingers move, pinch to zoom, twist to rotate. Turn on <b>✋ Move</b> to move with one finger.</p>
-  <p class="help desk">Left drag adds, right drag removes. Wheel zooms, <kbd>Shift</kbd>+wheel sets size.
-    Middle drag (or <kbd>Alt</kbd>+left) moves, <kbd>Shift</kbd>+middle drag rotates.
-    <kbd>WASD</kbd> move, <kbd>Q</kbd>/<kbd>E</kbd> rotate, <kbd>R</kbd>/<kbd>F</kbd> zoom, <kbd>1</kbd>–<kbd>8</kbd> tools,
-    <kbd>X</kbd> add/remove, <kbd>M</kbd>/<kbd>N</kbd> sun, <kbd>Space</kbd> pause.</p>
-  <p class="help">Port of <a href="https://github.com/thisismyusernameongithub/Sandbox" style="color:inherit">thisismyusernameongithub/Sandbox</a>.</p>
-</aside>
-<script type="module" src="main.js"></script>
+        var canv = document.getElementById('canvas');
+        var Module = {
+          onRuntimeInitialized: function() {
+            console.log("Emscripten loaded");
+            var e = document.getElementById('loadingDiv');
+            e.style.visibility = 'hidden';
+          },
+            canvas: canv
+        };
+
+        
+    </script>
+    
+    <!-- Call the javascript glue code (index.js) as generated by Emscripten -->
+    <script src="application.js"></script>
+    
+    <script type='text/javascript'>
+      // Touch support without recompiling: one finger becomes the mouse (left = add, right = remove),
+      // and the touch buttons hold down the game's own camera keys (Q/E rotate, R/F zoom, WASD move).
+      (function () {
+        var canvas = document.getElementById('canvas'), button = 0, active = null;
+        var modeBtn = document.getElementById('touchMode');
+        modeBtn.onclick = function () {
+          button = button ? 0 : 2;
+          modeBtn.textContent = button ? 'Touch removes (tap to switch to add)' : 'Touch adds (tap to switch to remove)';
+        };
+        function mouse(type, t) {
+          canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY,
+            screenX: t.screenX, screenY: t.screenY, button: button, buttons: type === 'mouseup' ? 0 : (button ? 2 : 1) }));
+        }
+        function find(list) { for (var i = 0; i < list.length; i++) if (list[i].identifier === active) return list[i]; return null; }
+        canvas.addEventListener('touchstart', function (e) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          if (e.touches.length > 1) { if (active !== null) { mouse('mouseup', e.changedTouches[0]); active = null; } return; }
+          var t = e.changedTouches[0]; active = t.identifier; mouse('mousemove', t); mouse('mousedown', t);
+        }, { capture: true, passive: false });
+        canvas.addEventListener('touchmove', function (e) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          var t = find(e.changedTouches); if (t) mouse('mousemove', t);
+        }, { capture: true, passive: false });
+        function end(e) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          var t = find(e.changedTouches); if (t) { mouse('mouseup', t); active = null; }
+        }
+        canvas.addEventListener('touchend', end, { capture: true, passive: false });
+        canvas.addEventListener('touchcancel', end, { capture: true, passive: false });
+
+        function key(type, k) {
+          var code = k.toUpperCase().charCodeAt(0), ev = new KeyboardEvent(type, { key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true });
+          Object.defineProperty(ev, 'keyCode', { get: function () { return code; } });
+          Object.defineProperty(ev, 'which', { get: function () { return code; } });
+          window.dispatchEvent(ev);
+        }
+        document.querySelectorAll('#mobileControls [data-key]').forEach(function (b) {
+          var k = b.getAttribute('data-key'), down = false;
+          function press(e) { e.preventDefault(); if (!down) { down = true; key('keydown', k); } }
+          function release(e) { e.preventDefault(); if (down) { down = false; key('keyup', k); } }
+          b.addEventListener('pointerdown', press); b.addEventListener('pointerup', release);
+          b.addEventListener('pointercancel', release); b.addEventListener('pointerleave', release);
+          b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        });
+      })();
+
+        selectToolStone_cwrap = Module.cwrap('selectToolStone', 'number', ['number']);
+        selectToolSand_cwrap  = Module.cwrap('selectToolSand',  'number', ['number']);
+        selectToolWater_cwrap = Module.cwrap('selectToolWater', 'number', ['number']);
+        selectToolLava_cwrap = Module.cwrap('selectToolLava', 'number', ['number']);
+        selectToolMist_cwrap = Module.cwrap('selectToolMist', 'number', ['number']);
+        selectToolFoam_cwrap = Module.cwrap('selectToolFoam', 'number', ['number']);
+        changeToolAmount_cwrap = Module.cwrap('changeToolAmount', 'number', ['number']);
+        changeToolRadius_cwrap = Module.cwrap('changeToolRadius', 'number', ['number']);
+        changeMapGenDetail_cwrap = Module.cwrap('changeMapGenDetail', 'number', ['number']);
+        changeSandHeight_cwrap = Module.cwrap('changeSandHeight', 'number', ['number']);
+        generateMap_cwrap = Module.cwrap('generateMap', 'number', ['number']);
+        setAutoGenerate_cwrap = Module.cwrap('setAutoGenerate', 'number', ['number']);
+        changemapGenX_cwrap = Module.cwrap('setmapGenX', 'number', ['number']);
+        changemapGenY_cwrap = Module.cwrap('setmapGenY', 'number', ['number']);
+    </script>
+
 </body>
 </html>
+
+

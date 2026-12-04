@@ -1,60 +1,113 @@
 **▶ Play: <https://azp3001.github.io/water/>**
 
-# water
+# Readme
 
-A fluid simulation and terrain editing toy: water, sand, lava, mist and foam on a height map you can sculpt.
-It is a plain-JavaScript rewrite of [thisismyusernameongithub/Sandbox](https://github.com/thisismyusernameongithub/Sandbox)
-(C + Emscripten). It needs no WebAssembly, threads or special server headers, so it runs straight from GitHub Pages
-on desktop and on phones. The original C source is kept in [`original/`](original/) for reference.
+This is fluid simulation and terrain editing toy written in C.
+The project is playable in the browser thanks to emscripten.
 
-Every commit to `main` updates the site.
+Play here: <https://benkt1.itch.io/sandbox>
 
-## Files
+![lava and water](versions/media/Screenshot_2024-03-30_224156.png)
+![lava](versions/media/Screenshot_2024-03-26_224435.png)
 
-- `index.html` – page, layout and controls (responsive, touch friendly)
-- `main.js` – camera, isometric renderer, colours, input and UI
-- `droplets.js` – Web Worker for the original's bouncy-ball droplets (runs on its own core)
-- `sim.js` – terrain generation and the simulation (no DOM, also runs in Node)
-- `test.mjs` – self-check: `node test.mjs` checks water, foam and erosion keep their mass
+## Todo
 
-Run locally with any static server, e.g. `python3 -m http.server`, then open <http://localhost:8000>.
+- [ ] Move background to seperate layer so we don't need to redraw it.
+- [x] Remove esc quitting the game
+- [ ] water velocity is super high along some edge
+- [x] Try to make exported zip file smaller to improve loading time
+- [x] Remove updating window name to fps when DEBUG is not defined.
+- [ ] Add white color to edges / fast moving water to look like foam.
+- [ ] Add water to terrain generation.
+- [ ] Add erosion brush.
+- [ ] Make windbrush follow the direction and speed of the mouse.
+- [ ] Bug: Water velocity is messed up at the edge of the map, causes foam to spawn.
+- [ ] Make map buffers allocated.
+  - [ ] Make map resizable.
+  - [ ] Make starting camera position adjust to center over map regardless of size.
+- [ ] Try adding particles that spawn foam. use these as spawners for foam to get better looking foam transport.
+- [ ] Add all camera controls to mouse.
+- [ ] Add touch support.
+- [ ] Foam and sand transport doesn't work very good, mass isn't constant. Something to do with the advection, fix that.
+- [ ] Get nicer colors for stuff.
+- [ ] Make the html look nicer.
+- [ ] Make sediment have color that gets transported with the sediment.
+- [ ] Split map into chunks, each chunk should keep track of what sort of fluids/sand it contains so it only need to update what is present.
 
-## Controls
+## Done
 
-Touch: one finger paints, two fingers move, pinch zooms, twist rotates. **✋ Move** makes one finger move the camera.
-**＋ Add / － Remove** switches between adding and removing.
+### v0.12
 
-Mouse: left drag adds, right drag removes, wheel zooms, Shift+wheel sets brush size, middle drag (or Alt+left drag) moves,
-Shift+middle drag rotates. Keys: WASD move, Q/E rotate, R/F zoom, 1–8 tools, X add/remove, M/N sun, B new map,
-I erode whole map, Space pause.
+- [x] Improved camera movement
 
-## Todo list from the original, and what happened
+### v0.10
 
-- [x] Move background to separate layer – the sky is a CSS gradient behind the canvas.
-- [x] Remove esc quitting the game.
-- [x] Water velocity super high along some edge / velocity bug at the map edge – the map edge is now a wall (no flow through it) instead of moving water back from the border cells.
-- [x] Make exported zip file smaller – no WASM: the whole site is a few tens of KB.
-- [x] Remove updating window name to fps – fps shows in a corner.
-- [x] White foam – the original's foam rule (where water piles up), plus foam spawner particles where it is strongest.
-- [x] Add water to terrain generation – **Water level** slider fills low ground.
-- [x] Erosion brush – **⛏ Erode** tool runs droplet erosion inside the brush.
-- [x] Wind brush follows mouse direction and speed – drag with **🌬 Wind** to push mist (and a little water).
-- [x] Map buffers allocated, map resizable, camera centred for any size – **Map size** 128–512, **⌖ Recenter**.
-- [x] Particles that spawn foam – foam spawner particles ride the current and leave foam trails.
-- [x] All camera controls on the mouse – wheel zoom, middle drag move, Shift+middle drag rotate.
-- [x] Touch support – paint, pan, pinch zoom and twist rotate.
-- [x] Foam and sand transport not mass-conserving – sediment and foam now move with the water's own flows, so their totals are exact (checked in `test.mjs`).
-- [x] Nicer colours.
-- [x] Nicer HTML – full-screen canvas, floating toolbar and settings panel that work on phones.
-- [x] Sediment colour transported with the sediment – sand has a tint; rock eroded by droplets gives dark sediment that the water carries and deposits elsewhere.
-- [~] Chunked updates – lava and mist simulation is skipped while none exists; real chunking was not needed for speed.
+- [x] Seperated rendering and simulation into seperate threads.
 
-All graphics effects of the original are kept and use its colours: shadows, water and lava glare, foam, mist ray-marching
-with a 20px Gaussian blur and the background showing through, tile-edge darkening when zoomed in, the debug text
-(**Debug info**) and the million "bouncy balls" droplets (**Bouncy balls**, off by default because they cover the map).
-Each cell is drawn with its own colour like the original (fine detail), and the canvas renders at the screen's real
-resolution so it is not blurry or pixelated. Foam and mist follow the original's rules exactly.
-**Enhanced graphics** (on by default) adds lava glow on nearby ground and water, ambient occlusion in valleys,
-distance haze and a soft vignette. The simulation uses a fixed step size, which fixes the water turning into
-spikes when the frame rate changes, and mist is gently smoothed so steam doesn't form spikes. The original's water spring is back (**Spring** in settings), the
-simulation runs one step per frame like the original, and new maps build a slice per frame with a progress bar and **Cancel**. Not ported: the unfinished GPU code paths.
+### v0.9
+
+- [x] Bug: Lava and mist bleeds over to the other side of the map if you add it over the map edge.
+- [x] Add a version number.
+- [x] Make transparent things sample the background framebuffer.
+- [x] Move zooming camera to a function so the same code isn't everywhere.
+- [-] ~~Move rendering to different layers.~~
+- [x] Make sure colors cannot overflow.
+- [x] Move simulation functions into its own .c file
+- [-] ~~Move project to Clion~~
+- [x] Add back lava.
+- [x] Add back mist.
+- [x] Move drawPoint and drawLine into window.c
+- [x] Add back foam.
+
+## Ideas
+
+### Multithreading
+
+Drawcolumn borde funkar bra att multithreada, problem kanske med map data som finns i flera kolumner samtidigt. DÅ kan jag dela in skärmen i grupper med kolumner och så kör jag förs en batch med trådar som tar varannan grupp och sedan när dom är klara tar jag resten. På så sätt borde inte någon data hanteras av flera trådar samtidigt.
+Samma princip borde gå att applicera på simuleringen, Jag delar in kartan i segment och kör dom i två omgångar på så sätt att ingen tråd nuddar samma data samtidigt.
+
+### sand optimization
+
+Istället för att gå igenom varje cell och kolla efter celler som är lägre (Då måste vi kolla 9 celler för varje cell). Så kan vi gå igenom varje cell och kolla efter celler som är högre
+
+## Notes
+
+Build by running make with command:
+C:\msys64\usr\bin\make.exe
+
+Visa källkod i firefox, lägg i länkarn
+-gsource-map --source-map-base <http://127.0.0.1:5500/>
+
+från gammalt projekt
+//emcc main.c -std=c17 -s WASM=1 -s USE_SDL=2 -s -s USE_SDL_IMAGE=2 -s DISABLE_DEPRECATED_FIND_EVENT_TARGET_BEHAVIOR=0 -s SDL2_IMAGE_FORMATS='["png"]' -s TOTAL_MEMORY=536870912 -s USE_PTHREADS=1 -s PTHREAD_POOL_SIZE=4 ^C-preload-file assets -O3 --profiling -o index.js
+
+J. O’Brien and J. K. Hodgins. Dynamic simulation of splash-
+ing fluids. In Proceedings of Computer Animation’95, pages
+198–205, 1995.
+<https://smartech.gatech.edu/bitstream/handle/1853/3599/94-32.pdf>
+
+Fast Hydraulic Erosion Simulation and Visualization on
+GPU
+Xing Mei, Philippe Decaudin, Bao-Gang Hu
+<https://hal.inria.fr/file/index/docid/402079/filename/FastErosion_PG07.pdf>
+
+### launch.json
+
+Paste this in launch.json, this disables CORS as well as enables multithreading in wasm
+
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: <https://go.microsoft.com/fwlink/?linkid=830387>
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "chrome",
+            "request": "launch",
+            "name": "Launch Chrome against localhost",
+            "url": "http://127.0.0.1:5500/index.html",
+            "webRoot": "${workspaceFolder}",
+            "runtimeArgs": ["--disable-web-security","--user-data-dir=c:\\chrome-browser", "--js-flags=--experimental-wasm-threads", "--enable-features=WebAssembly,SharedArrayBuffer"]
+        }
+    ]
+}
