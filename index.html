@@ -156,6 +156,11 @@
             <div><input type="checkbox" id="dayCycle"> <label for="dayCycle">Day/night cycle</label></div>
           </fieldset>
           <fieldset>
+            <legend>Controls</legend>
+            <button onclick="toggleHelp()">Show controls (H)</button>
+            <button onclick="saveShot()">Screenshot (P)</button>
+          </fieldset>
+          <fieldset>
             <legend>Presets</legend>
             <select id="preset">
               <option value="">Choose a preset…</option>
@@ -190,6 +195,18 @@
     	
     </div>
     <div id="loadingDiv">Loading...</div>
+    <div id="help" style="display:none; position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); background:#1c1f24f2; border:1px solid #fff4; border-radius:10px; padding:16px 22px; z-index:10; line-height:1.6">
+      <b>Mouse</b><br>
+      Left button: add &nbsp;·&nbsp; Right button: remove<br>
+      Wheel: zoom &nbsp;·&nbsp; Shift + wheel: rotate<br>
+      Middle-drag: move the camera &nbsp;·&nbsp; Shift + middle-drag: rotate<br>
+      <b>Keyboard</b><br>
+      W A S D: move &nbsp;·&nbsp; Q / E: rotate &nbsp;·&nbsp; R / F: zoom<br>
+      1–6: stone, sand, water, lava, mist, foam<br>
+      [ / ]: brush radius &nbsp;·&nbsp; − / =: brush amount<br>
+      B: big view &nbsp;·&nbsp; P: screenshot &nbsp;·&nbsp; N: day/night cycle &nbsp;·&nbsp; H: this help<br>
+      <button onclick="toggleHelp()" style="margin-top:8px">Close</button>
+    </div>
     <!-- Allow the C++ to access the canvas element --> 
     <script type='text/javascript'>
       //Needed for keyboard to work on itch
@@ -265,7 +282,7 @@
           document.dispatchEvent(ev);
         }
         // seconds of key press owed per axis; rates from the original updateInput()
-        var owe = { x: 0, y: 0, rot: 0, zoom: 0 }, axes = { x: ['a', 'd'], y: ['w', 's'], rot: ['q', 'e'], zoom: ['f', 'r'] }, last = performance.now();
+        var owe = window.cameraOwe = { x: 0, y: 0, rot: 0, zoom: 0 }, axes = { x: ['a', 'd'], y: ['w', 's'], rot: ['q', 'e'], zoom: ['f', 'r'] }, last = performance.now();
         (function tick(now) {
           var dt = Math.min((now - last) / 1000, 0.1); last = now;
           for (var a in owe) {
@@ -466,12 +483,61 @@
         var m = document.getElementById('touchMode2'), old = document.getElementById('touchMode');
         m.addEventListener('touchend', function (e) { e.preventDefault(); old.onclick.call(old); var rem = /Remove/.test(old.textContent); m.textContent = rem ? 'Remove' : 'Add'; m.classList.toggle('on', rem); }, { passive: false });
       })();
-      document.getElementById('focusBtn').addEventListener('click', function () {
+      function toggleFocus() {
         var on = document.body.classList.toggle('focus');
         var el = document.documentElement;
         if (on && el.requestFullscreen) el.requestFullscreen().catch(function () {});
         else if (!on && document.fullscreenElement) document.exitFullscreen();
-      });
+      }
+      document.getElementById('focusBtn').addEventListener('click', toggleFocus);
+      document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement) document.body.classList.remove('focus'); });
+      function toggleHelp() { var h = document.getElementById('help'); h.style.display = h.style.display === 'none' ? 'block' : 'none'; }
+      function saveShot() {
+        var hd = document.getElementById('hd'), src = hd.style.display === 'block' ? hd : document.getElementById('canvas');
+        var a = document.createElement('a'); a.download = 'sandbox-' + Date.now() + '.png'; a.href = src.toDataURL('image/png'); a.click();
+      }
+
+      // ---- PC controls: wheel zoom, middle-drag camera, shortcuts (camera moves go through the same timed key presses as touch)
+      (function () {
+        var canvas = document.getElementById('canvas'), owe = window.cameraOwe, drag = null;
+        canvas.addEventListener('wheel', function (e) {
+          e.preventDefault();
+          var d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; // lines -> pixels
+          if (e.shiftKey) owe.rot += d / 600; else owe.zoom -= d / 900;
+        }, { passive: false });
+        canvas.addEventListener('mousedown', function (e) {
+          if (e.button !== 1) return;
+          e.preventDefault(); e.stopImmediatePropagation(); drag = { x: e.clientX, y: e.clientY };
+        }, true);
+        window.addEventListener('mousemove', function (e) {
+          if (!drag) return;
+          var s = canvas.width / canvas.getBoundingClientRect().width, dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+          if (e.shiftKey) owe.rot += dx / 250;
+          else { owe.x += dx * s / 300; owe.y += dy * s / (450 / Math.sqrt(3)); }
+          drag = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mouseup', function (e) { if (e.button === 1 && drag) { drag = null; e.stopImmediatePropagation(); } }, true);
+        canvas.addEventListener('auxclick', function (e) { if (e.button === 1) e.preventDefault(); });
+
+        var tools = ['Stone', 'Sand', 'Water', 'Lava', 'Mist', 'Foam'];
+        function nudge(id, delta) { var el = document.getElementById(id); el.value = Math.min(+el.max, Math.max(+el.min, +el.value + delta)); el.dispatchEvent(new Event('input')); }
+        document.addEventListener('keydown', function (e) {
+          if (!e.isTrusted || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'radio') return;
+          var k = e.key, n = parseInt(k, 10);
+          if (n >= 1 && n <= 6) { var el = document.getElementById(tools[n - 1]); el.checked = true; window['selectTool' + tools[n - 1] + '_cwrap'](); }
+          else if (k === '[') nudge('toolRadiusSlider', -5);
+          else if (k === ']') nudge('toolRadiusSlider', 5);
+          else if (k === '-' || k === '_') nudge('toolAmountSlider', -5);
+          else if (k === '=' || k === '+') nudge('toolAmountSlider', 5);
+          else if (k === 'b' || k === 'B') toggleFocus();
+          else if (k === 'p' || k === 'P') saveShot();
+          else if (k === 'h' || k === 'H' || k === '?') toggleHelp();
+          else if (k === 'n' || k === 'N') { var c = document.getElementById('dayCycle'); c.checked = !c.checked; c.onchange(); }
+          else if (k === 'Escape') { document.getElementById('help').style.display = 'none'; if (document.body.classList.contains('focus')) toggleFocus(); }
+          else return;
+          e.preventDefault();
+        });
+      })();
     </script>
 </body>
 </html>

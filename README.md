@@ -13,12 +13,17 @@ Written in C with SDL2 and compiled to WebAssembly with Emscripten. Based on [Sa
 
 | Action | Mouse / keyboard | Touch |
 |---|---|---|
-| Add material | Left mouse button | One finger (with **Touch: Add**) |
-| Remove material | Right mouse button | One finger (with **Touch: Remove**) |
-| Move camera | W A S D | Two-finger drag |
-| Rotate | Q / E | Two-finger twist |
-| Zoom | R / F | Pinch |
+| Add material | Left mouse button | One finger (with **Add**) |
+| Remove material | Right mouse button | One finger (with **Remove**) |
+| Move camera | Middle-drag, or W A S D | Two-finger drag |
+| Rotate | Shift + wheel, Shift + middle-drag, or Q / E | Two-finger twist, or the rotate buttons |
+| Zoom | Wheel, or R / F | Pinch, or the + / − buttons |
 | Pick tool | 1–6, or the Tool panel | Tool panel |
+| Brush radius / amount | [ ] and − = | Sliders |
+| Big view | B (Esc to leave) | ⛶ button |
+| Screenshot | P | Screenshot button |
+| Day/night cycle | N | Checkbox |
+| Help | H | Show controls button |
 
 On phones and tablets, on-screen buttons rotate and zoom (hold them), switch Add/Remove, and open a big full-screen view.
 
