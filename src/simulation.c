@@ -354,6 +354,10 @@ void simFluid(fluid_t* restrict fluid, float* restrict terrain, const float g, f
 	// 	f[x + (h - 3) * w].down = 0;
 	// }
 
+	// solid walls: nothing flows out across the map edge (it would leave the simulated area and vanish)
+	for (int y = 0; y < h; y++){ f[1 + y * w].left = 0.f; f[(w - 2) + y * w].right = 0.f; }
+	for (int x = 0; x < w; x++){ f[x + w].up = 0.f; f[x + (h - 2) * w].down = 0.f; }
+
 	for (int i = 0; i < w*h ; i++){
 		// make sure flow out of cell isn't greater than inflow + existing fluid
 		if (f[i].depth - (f[i].right + f[i].down + f[i].left + f[i].up) < 0)
