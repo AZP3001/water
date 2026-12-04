@@ -74,7 +74,7 @@ static void init();
 struct{
 	float simSpeed;
 } program = {
-	.simSpeed = 6.f
+	.simSpeed = 10.f
     };
 
 struct{

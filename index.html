@@ -12,7 +12,7 @@
     font: 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
   /* The game draws an 800x800 square: show it as big as fits above the toolbar */
   #stage { position: fixed; inset: 0 0 var(--bar, 0px) 0; display: flex; align-items: center; justify-content: center; }
-  #canvas { width: min(100vw, calc(100vh - var(--bar, 0px))) !important; height: auto !important; aspect-ratio: 1; touch-action: none; display: block; }
+  #canvas { width: min(100vw, calc(100vh - var(--bar, 0px)), 800px) !important; height: auto !important; aspect-ratio: 1; touch-action: none; display: block; }
   .bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(8px, env(safe-area-inset-bottom)); z-index: 2; display: flex; flex-direction: column; gap: 6px;
     background: var(--panel); backdrop-filter: blur(6px); border-radius: 14px; padding: 8px; width: min(760px, calc(100% - 16px)); box-shadow: 0 4px 20px #0006; }
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
