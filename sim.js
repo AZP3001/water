@@ -58,9 +58,12 @@ export function createMap(w, h = w) {
   };
 }
 
-export const gen = { maxHeight: 100, detail: 1, sand: 0.4, sea: 0.38, x: 0, y: 0 };
+export const gen = { maxHeight: 100, detail: 1, sand: 0.4, sea: 0.5, x: 0, y: 0 };
 
-export function generateTerrain(m, g = gen) {
+export function generateTerrain(m, g = gen) { for (const _ of generateSteps(m, g)); }
+
+// Generator version: yields progress 0..1 so big maps can be built a slice per frame.
+export function* generateSteps(m, g = gen) {
   const { w, h } = m;
   for (const k of ['stone', 'sand', 'sandTint', 'susSed', 'susTint', 'foam', 'lavaFoam', 'wet', 'vx', 'vy', 'lvx', 'lvy']) m[k].fill(0);
   for (const fl of [m.water, m.lava, m.mist]) for (const k of 'dRDLU') fl[k].fill(0);
@@ -74,6 +77,7 @@ export function generateTerrain(m, g = gen) {
       for (let o = 1, p2 = 1; o <= oct; o++, p2 *= 2) s -= Math.abs(noise3(p2 * (x + g.x * w / 256) / w, p2 * (y + g.y * h / 256) / h, 0) / p2);
     }
     m.stone[x + y * w] = s; min = Math.min(min, s); max = Math.max(max, s);
+    if (x === w - 1) yield 0.8 * y / h;
   }
   if (oct === 0) { min = 0; max = 100; }
   const sandH = Math.min(Math.max(g.sand, 0), 1) * g.maxHeight, diff = max - min || 1;
@@ -88,6 +92,7 @@ export function generateTerrain(m, g = gen) {
       const xs = (x + g.x * w / 256) / w, ys = (y + g.y * h / 256) / h;
       m.sand[i] = Math.max(0, ridge(xs, ys, 2.5, 2.8, 1, 3) * 10 * (1 - m.stone[i] / sandH));
     }
+    if (x === w - 3) yield 0.8 + 0.2 * y / h;
   }
   // Fill low ground with water up to sea level (todo: water in terrain generation)
   const sea = g.sea * g.maxHeight;

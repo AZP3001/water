@@ -53,4 +53,5 @@ All graphics effects of the original are kept and use its colours: shadows, wate
 with a 20px Gaussian blur and the background showing through, tile-edge darkening when zoomed in, the debug text
 (**Debug info**) and the million "bouncy balls" droplets (**Bouncy balls**, off by default because they cover the map).
 New on top: height and colour are interpolated between cells so close-ups are smooth, cliff faces are shaded and the
-canvas renders at the screen's real resolution. Not ported: the unfinished GPU code paths.
+canvas renders at the screen's real resolution. The original's water spring is back (**Spring** in settings), the
+simulation runs one step per frame like the original, and new maps build a slice per frame with a progress bar and **Cancel**. Not ported: the unfinished GPU code paths.

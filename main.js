@@ -1,4 +1,4 @@
-import { createMap, generateTerrain, step, erode, gen, settings, B, turbulence, addSand, updateHeight } from './sim.js';
+import { createMap, generateTerrain, generateSteps, step, erode, gen, settings, B, turbulence, addSand, updateHeight } from './sim.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
@@ -7,7 +7,7 @@ let W = 0, H = 0, img, buf, pick; // render size, ImageData, Uint32 view, picked
 // ---------- palette ----------
 const C = {
   // original palette (original/src/globals.c); sandDark is new: colour of sediment eroded from rock
-  white: [255, 255, 255], black: [0, 0, 0], stone: [61, 53, 51], waterDark: [64, 96, 99], water: [76, 138, 133],
+  white: [255, 255, 255], black: [0, 0, 0], stone: [96, 84, 78], waterDark: [64, 96, 99], water: [76, 138, 133],
   foam: [210, 210, 210], mist: [207, 209, 212], sand: [186, 165, 136], sandDark: [110, 96, 86], lava: [254, 62, 10], lavaBright: [254, 162, 3],
   tool: { stone: [255, 255, 255], sand: [255, 255, 0], water: [0, 0, 255], lava: [255, 165, 0], mist: [207, 209, 212], foam: [0, 255, 0], wind: [255, 0, 0], erode: [0, 0, 0] },
 };
@@ -18,19 +18,41 @@ const cam = { x: 0, y: 0, rot: 0, zoom: 0.3 };
 const cursor = { tool: 'water', radius: 15, amount: 10, sx: -1, sy: -1, cell: -1, wx: 0, wy: 0, pwx: 0, pwy: 0, paint: 0 };
 let stoneCol, sedCol, colR, colG, colB, litR, litG, litB, blurR, blurG, blurB, shadow;
 
-function newMap(size) {
-  m = createMap(size);
-  const n = m.n;
-  stoneCol = new Float32Array(n * 3); sedCol = new Float32Array(n * 3);
-  [colR, colG, colB, litR, litG, litB, blurR, blurG, blurB, shadow] = Array.from({ length: 10 }, () => new Float32Array(n));
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const r = turbulence(x / size, y / size, 20, 0.5, 4), v = (0.5 + r / 2) * 50 - 50, i = (x + y * size) * 3;
-    stoneCol[i] = C.stone[0] + v; stoneCol[i + 1] = C.stone[1] + v; stoneCol[i + 2] = C.stone[2] + v;
-    sedCol[i] = C.sand[0] - 4 + Math.floor(Math.random() * 8); sedCol[i + 1] = C.sand[1]; sedCol[i + 2] = C.sand[2] - 4 + Math.floor(Math.random() * 8);
+// Map building runs a slice per frame (see frame()) so big maps don't freeze the page; progress bar + cancel.
+let job = null;
+function* buildMap(size) {
+  const nm = createMap(size), n = nm.n;
+  nm.stoneCol = new Float32Array(n * 3); nm.sedCol = new Float32Array(n * 3);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const r = turbulence(x / size, y / size, 20, 0.5, 4), v = (0.5 + r / 2) * 50 - 50, i = (x + y * size) * 3;
+      nm.stoneCol[i] = C.stone[0] + v; nm.stoneCol[i + 1] = C.stone[1] + v; nm.stoneCol[i + 2] = C.stone[2] + v;
+      nm.sedCol[i] = C.sand[0] - 4 + Math.floor(Math.random() * 8); nm.sedCol[i + 1] = C.sand[1]; nm.sedCol[i + 2] = C.sand[2] - 4 + Math.floor(Math.random() * 8);
+    }
+    yield 0.3 * y / size;
   }
-  generateTerrain(m);
+  for (const p of generateSteps(nm)) yield 0.3 + 0.7 * p;
+  return nm;
+}
+function useMap(nm) {
+  const resized = !m || m.w !== nm.w;
+  m = nm; ({ stoneCol, sedCol } = nm);
+  if (resized) [colR, colG, colB, litR, litG, litB, blurR, blurG, blurB, shadow] = Array.from({ length: 10 }, () => new Float32Array(nm.n));
   resetDroplets();
-  fitCamera();
+  if (resized) fitCamera();
+}
+function newMap(size) {
+  job = { it: buildMap(size) };
+  $('genBox').hidden = false; $('genBar').value = 0;
+}
+function cancelMap() { job = null; $('genBox').hidden = true; $('size').value = m.w; }
+function runJob() {
+  const t = performance.now();
+  while (performance.now() - t < 12) { // small slices keep the page responsive on phones
+    const r = job.it.next();
+    if (r.done) { useMap(r.value); job = null; $('genBox').hidden = true; return; }
+    $('genBar').value = r.value; $('genPct').textContent = Math.floor(r.value * 100) + '%';
+  }
 }
 
 // ---------- camera (same projection as the C version) ----------
@@ -51,12 +73,12 @@ const zoomLimits = () => [m.w / (W * 4), m.w * 3 / W];
 function zoomAt(sx, sy, f) { keepPoint(sx, sy, () => { const [a, b] = zoomLimits(); cam.zoom = Math.min(Math.max(cam.zoom * f, a), b); }); }
 function rotAt(sx, sy, a) { keepPoint(sx, sy, () => { cam.rot = ((cam.rot + a) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); }); }
 function fitCamera() {
-  if (!W) return;
+  if (!W || !m) return;
   cam.rot = 0;
-  // diamond is w*√2/zoom wide and about w*2/√6/zoom + height tall
-  cam.zoom = Math.max(m.w * S2 / (W * 0.92), (m.w * 2 / S6 + gen.maxHeight * 0.5 / S2) / (H * 0.85));
+  // like the original: the map fills the shorter side of the screen, centred slightly low
+  cam.zoom = m.w / Math.min(W, H * 1.15);
   const [x, y] = w2s(m.w / 2, m.h / 2);
-  pan(W / 2 - x, H / 2 + gen.maxHeight * 0.25 / S2 / cam.zoom - y);
+  pan(W / 2 - x, H / 2 + H * 0.06 - y);
 }
 
 // ---------- canvas size ----------
@@ -77,6 +99,7 @@ new ResizeObserver(resize).observe(canvas);
 const pack = (r, g, b) => (255 << 24 | Math.max(0, Math.min(255, b)) << 16 | Math.max(0, Math.min(255, g)) << 8 | Math.max(0, Math.min(255, r))) >>> 0;
 const BG_TOP = [25, 47, 56], BG_BOT = [222, 245, 254]; // original background gradient
 let lastBlur = 0;
+const LIGHT = 1.18; // overall exposure: the original's palette looked too dark on phone screens
 
 function shadowMap() {
   const { w, h, height } = m, sunA = sun.angle;
@@ -95,7 +118,7 @@ function shadowMap() {
       peak -= sy;
       if (peak > hi) shadow[i] -= (peak - hi > 2 ? 0.1 : 0.05 * (peak - hi)) * f;
       else peak = hi;
-      shadow[i] += Math.min(Math.max((height[i - 1 + w] - height[i + 1 - w]) * (sx / (2 * Math.PI)), -0.3 * f), 0);
+      shadow[i] += Math.min(Math.max((height[i - 1 + w] - height[i + 1 - w]) * (sx / (2 * Math.PI)), -0.3 * f), 0.2 * f); // > 0: slopes facing the sun get lit
     }
   }
 }
@@ -147,7 +170,7 @@ function colorMap(now) {
     colR[i] = r; colG[i] = g; colB[i] = bl;
     if (mist.d[i] > 0) hasMist = true;
     const s = isLava ? 1 : shadow[i];
-    litR[i] = r * s; litG[i] = g * s; litB[i] = bl * s;
+    litR[i] = r * s * LIGHT; litG[i] = g * s * LIGHT; litB[i] = bl * s * LIGHT;
   }
   if (!hasMist) return;
   if (now - lastBlur > 100) { lastBlur = now; blur(colR, blurR); blur(colG, blurG); blur(colB, blurB); }
@@ -172,7 +195,7 @@ function colorMap(now) {
     const q = Math.min(Math.max(md / 50, 0.1), 1);
     r += (C.mist[0] - r) * q; g += (C.mist[1] - g) * q; bl += (C.mist[2] - bl) * q;
     const s = lava.d[i] > 0.01 ? 1 : shadow[i];
-    litR[i] = r * s; litG[i] = g * s; litB[i] = bl * s;
+    litR[i] = r * s * LIGHT; litG[i] = g * s * LIGHT; litB[i] = bl * s * LIGHT;
   }
 }
 
@@ -373,7 +396,7 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' && e.target.type !== 'radio' && e.target.type !== 'checkbox') return;
   keys.add(e.code);
   const n = +e.key; if (n >= 1 && n <= TOOLS.length) selectTool(TOOLS[n - 1]);
-  if (e.code === 'KeyB') { generateTerrain(m); resetDroplets(); }
+  if (e.code === 'KeyB') newMap(m.w);
   if (e.code === 'KeyI') erode(m, 2000);
   if (e.code === 'KeyX') setMode(mode === 'add' ? 'remove' : 'add');
   if (e.code === 'Space') { e.preventDefault(); setPaused(!settings.paused); }
@@ -403,14 +426,15 @@ $('mode').onclick = () => setMode(mode === 'add' ? 'remove' : 'add');
 $('move').onclick = () => { moveMode = !moveMode; $('move').classList.toggle('on', moveMode); $('move').setAttribute('aria-pressed', moveMode); };
 $('pause').onclick = () => setPaused(!settings.paused);
 $('recenter').onclick = fitCamera;
-$('generate').onclick = () => { generateTerrain(m); resetDroplets(); };
+$('generate').onclick = () => newMap(+$('size').value);
+$('genCancel').onclick = cancelMap;
 $('erodeAll').onclick = () => erode(m, 3000);
 $('size').onchange = e => newMap(+e.target.value);
 bindRange('radius', v => cursor.radius = v);
 bindRange('amount', v => cursor.amount = v);
 bindRange('speed', v => settings.simSpeed = v);
 $('sun').addEventListener('input', e => sun.angle = +e.target.value);
-const regen = () => { if ($('auto').checked) generateTerrain(m); };
+const regen = () => { if ($('auto').checked) newMap(m.w); };
 for (const [id, key] of [['detail', 'detail'], ['sandLevel', 'sand'], ['seaLevel', 'sea'], ['genX', 'x'], ['genY', 'y']]) bindRange(id, v => { gen[key] = v; m && regen(); });
 $('panelToggle').onclick = () => { const open = document.body.classList.toggle('panel-open'); $('panelToggle').setAttribute('aria-expanded', open); };
 
@@ -425,9 +449,9 @@ function debugText() {
 }
 
 // ---------- main loop ----------
-newMap(+$('size').value);
-resize(); fitCamera();
-let last = performance.now(), acc = 0, fpsT = 0, frames = 0;
+resize();
+{ const it = buildMap(+$('size').value); let r; while (!(r = it.next()).done); useMap(r.value); } // first map: build at once
+let last = performance.now(), fpsT = 0, frames = 0;
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1); last = now;
   keyboard(dt);
@@ -435,11 +459,14 @@ function frame(now) {
   applyTool(dt);
   cursor.pwx = cursor.wx; cursor.pwy = cursor.wy;
   if (!settings.paused) {
-    acc += dt * settings.simSpeed;
-    let steps = 0;
-    while (acc >= 0.13 && steps < 3) { step(m, 0.13, 0.013); acc -= 0.13; steps++; }
-    if (steps === 3) acc = 0; // too slow to keep up: drop time instead of spiralling
+    // one step per frame like the original, so water moves at the original's calm pace
+    step(m, Math.min(dt * settings.simSpeed, 0.13), dt);
+    if ($('spring').checked) { // the original's spring that slowly fills the map with water
+      const sc = m.w / 256, x0 = Math.round(100 * sc), y0 = m.h - Math.round(25 * sc), a = 0.5 * 60 * dt * sc * sc;
+      for (let y = y0; y < y0 + 5; y++) for (let x = x0; x < x0 + 5; x++) m.water.d[x + y * m.w] += a;
+    }
   }
+  if (job) runJob();
   updateDroplets(dt);
   shadowMap();
   colorMap(now);
