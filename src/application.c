@@ -903,12 +903,24 @@ static void generateColorMap()
 
 				argb = lerpargb(argb, pallete.white, glare);
 
+				// Wave shape: sunlight shines through thin crests (lighter turquoise), troughs read darker
+				if (x > 1 && y > 1 && x < map.w - 2 && y < map.h - 2){
+					int i0 = x + mapPitch;
+					float sC = map.height[i0] + wd;
+					float avg = 0.25f * (map.height[i0+1] + map.water[i0+1].depth + map.height[i0-1] + map.water[i0-1].depth
+					                   + map.height[i0+map.w] + map.water[i0+map.w].depth + map.height[i0-map.w] + map.water[i0-map.w].depth);
+					float cv = sC - avg;
+					float depthOk = minf(wd * 0.5f, 1.f);
+					argb = lerpargb(argb, pallete.waterLight, clampf(cv * 2.5f, 0.f, 0.35f) * depthOk);
+					argb = lerpargb(argb, pallete.waterDark, clampf(-cv * 1.5f, 0.f, 0.2f) * depthOk);
+				}
+
 				// Caustics: slow interference pattern, strongest in shallow water
 				float depth = map.water[x + mapPitch].depth;
 				if (depth > 0.05f && depth < 12.f)
 				{
 					float k = causticMap[x + mapPitch] * minf(depth * 2.f, 1.f) * (1.f - depth / 12.f) * (1.f - depth / 12.f) * (1.f - light.night);
-					argb = lerpargb(argb, (argb_t){.r = 255, .g = 250, .b = 225, .a = 255}, clampf(k * 0.45f, 0.f, 0.6f));
+					argb = lerpargb(argb, (argb_t){.r = 255, .g = 250, .b = 225, .a = 255}, clampf(k * 0.3f * minf(depth * 0.7f, 1.f), 0.f, 0.45f));
 				}
 
 				// I want to give a look where the water normal vector is facing the camera is lighter, unfortunately this shallow water on slopes to be light as well so I removed it until I have a better solution.
@@ -1169,10 +1181,28 @@ static void simulation(float dTime)
                 // fast shallow water breaks (rapids, wave fronts on a beach), converging/churning water foams
                 float breaking = maxf(speed - 10.f, 0.f) * 0.6f * minf(2.f / (wdep + 0.5f), 1.5f);
                 float churn = maxf(fabsf(velDiff) - 8.f, 0.f) * 0.15f;
-                map.foamLevel[x+y*w] += (breaking + churn) * 0.9f * dTime;
+                // whitecaps: a crest that gets too steep (or too tall for the depth under it) spills over
+                float sC = map.height[x+y*w] + wdep;
+                float gx = (map.height[x+1+y*w] + map.water[x+1+y*w].depth - map.height[x-1+y*w] - map.water[x-1+y*w].depth) * 0.5f;
+                float gy = (map.height[x+(y+1)*w] + map.water[x+(y+1)*w].depth - map.height[x+(y-1)*w] - map.water[x+(y-1)*w].depth) * 0.5f;
+                float crest = sC - 0.25f * (map.height[x+1+y*w] + map.water[x+1+y*w].depth + map.height[x-1+y*w] + map.water[x-1+y*w].depth
+                                         + map.height[x+(y+1)*w] + map.water[x+(y+1)*w].depth + map.height[x+(y-1)*w] + map.water[x+(y-1)*w].depth);
+                (void)gx; (void)gy;
+                float steep = crest / maxf(wdep, 0.3f) * 6.f; // peaked relative to the depth under it (a plain downhill slope isn't a crest)
+                float whitecap = (crest > 0.f && wdep > 0.5f && sqrtf(gx*gx + gy*gy) < 0.15f && // waves on open (level) water, not the steps of a downhill current
+                                   map.water[x-1+y*w].depth > 0.02f && map.water[x+1+y*w].depth > 0.02f
+                                  && map.water[x+(y-1)*w].depth > 0.02f && map.water[x+(y+1)*w].depth > 0.02f) ? maxf(steep - 0.22f, 0.f) * 30.f : 0.f;
+                // shore break: the leading edge of a swash sheet churns into a foam line that is left on the sand
+                // only water running *onto* dry ground counts, not a river sliding along its bank
+                float tx = (map.water[x+1+y*w].depth < 0.02f) - (map.water[x-1+y*w].depth < 0.02f);
+                float ty = (map.water[x+(y+1)*w].depth < 0.02f) - (map.water[x+(y-1)*w].depth < 0.02f);
+                float onto = vx * tx + vy * ty;
+                float shore = (wdep < 0.8f && !nearDrivenEdge) ? maxf(onto - 1.f, 0.f) * 2.5f : 0.f;
+                map.foamLevel[x+y*w] += (breaking + churn + whitecap + shore) * 0.9f * dTime;
                 map.foamLevel[x+y*w] -= map.foamLevel[x+y*w] * 0.35f * dTime;  // bubbles pop
             } else {
-                map.foamLevel[x+y*w] -= map.foamLevel[x+y*w] * 3.f * dTime;    // no water: foam drains away
+                // left on the sand by the backwash: foam lace lingers on wet sand, drains fast off dry ground
+                map.foamLevel[x+y*w] -= map.foamLevel[x+y*w] * (map.wetMap[x+y*w] > 200 ? 0.5f : 3.f) * dTime;
             }
             if(0){
 				// foamSpawnerHead++;
@@ -1289,6 +1319,17 @@ static void simulation(float dTime)
 	for (int k = 0; k < 2; k++)
 		simFluid(map.water, map.height, 9.81f, 0.f, map.tileWidth, w, h, 0.995f, 0.5f * minf(dTime*program.simSpeed, 0.13f));
 
+	// Bed friction: a thin sheet of water drags on the sand, so swash runs up and drains back slowly
+	{
+		float dt = minf(dTime*program.simSpeed, 0.13f);
+		for (int i = 0; i < w * h; i++){
+			float d = map.water[i].depth;
+			if (d <= 0.f || d > 1.f) continue;
+			float f = 1.f / (1.f + dt * 0.25f / (d + 0.03f));
+			map.water[i].right *= f; map.water[i].left *= f; map.water[i].up *= f; map.water[i].down *= f;
+		}
+	}
+
 	// Wave collisions. The pipe model is linear, so opposing waves would pass through each other.
 	// Where flows meet head-on, they stop each other, the water heaps up into a peak (mass pulled
 	// from the neighbours), and the peak throws off foam and spray. The peak then collapses and rings outward.
@@ -1341,8 +1382,14 @@ static void simulation(float dTime)
 			for (int x = 3; x < w - 3; x++){
 				int edge = mini(w - 4 - x, h - 4 - y); // tiles from the front edges
 				if (edge > 5) continue;
-				float phase = (x - y) * 0.015f;
-				float wave = 1.6f * sinf(t * 0.95f + phase) + 0.6f * sinf(t * 0.37f + phase * 2.f + 1.3f);
+				// three swells at different periods and angles cross each other, and come in sets,
+				// so crests vary in height, bend and break apart instead of marching in identical lines
+				float u = (float)(x - y);
+				float sets = 0.65f + 0.35f * sinf(t * 0.11f) + 0.2f * sinf(t * 0.047f + 2.f);
+				float wave = sets * (1.3f * sinf(t * 0.95f + u * 0.015f)
+				                   + 0.8f * sinf(t * 0.63f - u * 0.045f + 1.f)
+				                   + 0.45f * sinf(t * 1.55f + u * 0.11f + 2.f))
+				           + 0.5f * sinf(t * 0.37f + u * 0.03f + 1.3f);
 				float target = scenario.seaLevel + wave;
 				int i = x + y * w;
 				float want = maxf(target - map.height[i], 0.f);
