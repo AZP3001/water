@@ -168,8 +168,8 @@ void erodeAndDeposit(float* restrict subject, float* restrict suspendedSubject, 
 				// calculate tilt https://math.stackexchange.com/questions/1044044/local-tilt-angle-based-on-height-field
 				float tiltX = (terrain[(x + 1) + y * w] + subject[(x + 1) + y * w] - terrain[(x - 1 + y * w)] - subject[(x - 1 + y * w)]) / 2.f;
 				float tiltY = (terrain[(x) + (y + 1) * w] + subject[(x) + (y + 1) * w] - terrain[(x + (y - 1) * w)] - subject[(x + (y - 1) * w)]) / 2.f;
-				float sinTheta = (sqrtFast(tiltX * tiltX + tiltY * tiltY)) / (sqrtFast(1 + tiltX * tiltX + tiltY * tiltY));
-				float vel = sqrtFast(mediumVel[x + y * w].x * mediumVel[x + y * w].x + mediumVel[x + y * w].y * mediumVel[x + y * w].y);
+				float sinTheta = (sqrtf(tiltX * tiltX + tiltY * tiltY)) / (sqrtf(1 + tiltX * tiltX + tiltY * tiltY));
+				float vel = sqrtf(mediumVel[x + y * w].x * mediumVel[x + y * w].x + mediumVel[x + y * w].y * mediumVel[x + y * w].y);
 				float Kc = 0.08f;  // sediment capacity constant
 				float Ks = 0.09f;  // sediment dissolving constant
 				float Kd = 0.03f; // sediment deposition constant

@@ -180,7 +180,7 @@
     
     <script type='text/javascript'>
         // Only call functions this build exports; calling a missing one aborts the whole runtime.
-        function hasExport(n) { var ex = (typeof wasmExports !== 'undefined' && wasmExports) || Module.asm || {}; return typeof ex[n] === 'function'; }
+        function hasExport(n) { if (typeof Module['_' + n] === 'function') return true; var ex = Module.asm || {}; return typeof ex[n] === 'function'; }
         function safeCwrap(n, r, a) { return function () { if (!hasExport(n)) { console.warn(n + ' not in this build yet'); return; } return Module.cwrap(n, r, a).apply(null, arguments); }; }
         selectToolStone_cwrap = safeCwrap('selectToolStone', 'number', ['number']);
         selectToolSand_cwrap  = safeCwrap('selectToolSand',  'number', ['number']);

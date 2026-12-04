@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 V=$(sed -n 's/^APP_VER_BUILD = //p' Makefile)
-CFLAGS="-O3 -ffast-math -funroll-loops -fno-stack-protector -fno-exceptions -mavx -msimd128 -Wno-unused-command-line-argument"
+CFLAGS="-O3 -funroll-loops -fno-stack-protector -fno-exceptions -mavx -msimd128 -Wno-unused-command-line-argument"
 DEFS="-DAPP_NAME=\"Sandbox\" -DAPP_VER_MAJOR=0 -DAPP_VER_MINOR=12 -DAPP_VER_BUILD=$V"
 emcc $CFLAGS $DEFS -o experimental/application.js dependencies/src/glad.c src/application.c src/window.c src/simulation.c \
   src/terrainGeneration.c src/camera.c src/globals.c src/render.c \
