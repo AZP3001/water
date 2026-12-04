@@ -899,23 +899,7 @@ static void generateColorMap()
 				
 				float glare = ((slopeVecNorm.x - upVec.x)*(slopeVecNorm.x - upVec.x)+(slopeVecNorm.y - upVec.y)*(slopeVecNorm.y - upVec.y)) * ((x-3) && (y-3) && (x-map.w+3) && (y-map.h+3)); //The thing at the end with makes it so if the x or y position is on the border then slopX and Y gets multiplied by 0 otherwise by 1
 				// if(glare != glare) printf("heh\n");
-				glare = minf(glare*0.025f, 0.5f);
-
-				argb = lerpargb(argb, pallete.white, glare);
-
-				// Wave shape: sunlight shines through thin crests (lighter turquoise), troughs read darker
-				if (x > 1 && y > 1 && x < map.w - 2 && y < map.h - 2){
-					int i0 = x + mapPitch;
-					float sC = map.height[i0] + wd;
-					float avg = 0.25f * (map.height[i0+1] + map.water[i0+1].depth + map.height[i0-1] + map.water[i0-1].depth
-					                   + map.height[i0+map.w] + map.water[i0+map.w].depth + map.height[i0-map.w] + map.water[i0-map.w].depth);
-					float cv = sC - avg;
-					float gxs = map.height[i0+1] + map.water[i0+1].depth - map.height[i0-1] - map.water[i0-1].depth;
-					float gys = map.height[i0+map.w] + map.water[i0+map.w].depth - map.height[i0-map.w] - map.water[i0-map.w].depth;
-					float depthOk = minf(wd * 0.5f, 1.f) * clampf(1.f - (fabsf(gxs) + fabsf(gys)) * 2.f, 0.f, 1.f);
-					argb = lerpargb(argb, pallete.waterLight, clampf(cv * 2.5f, 0.f, 0.35f) * depthOk);
-					argb = lerpargb(argb, pallete.waterDark, clampf(-cv * 1.5f, 0.f, 0.2f) * depthOk);
-				}
+				(void)glare; // slope glare removed: it made speckles across the water
 
 				// Shoreline: the thinning water at the edge turns bright white; depth is continuous, so the line is smooth
 				{
@@ -964,9 +948,8 @@ static void generateColorMap()
 			{
 				// break foam up with a fixed per-tile pattern so it reads as bubbles/streaks, not flat paint
 				// smooth noise, not per-tile random: per-tile values made foam look pixelated
-				float lace = 0.75f + 0.7f * stb_perlin_noise3(x * 0.35f, y * 0.35f, 0.7f, 0, 0, 0);
-				float fv = clampf(map.foamLevel[x + mapPitch] / 8.f * lace, 0.f, 0.92f);
-				argb = lerpargb(argb, pallete.foam, fv * fv * (3.f - 2.f * fv));
+				float fv = clampf(map.foamLevel[x + mapPitch] / 6.f, 0.f, 0.9f); // clean white, no texture
+				argb = lerpargb(argb, pallete.white, fv * fv * (3.f - 2.f * fv));
 			}
 
 
@@ -1097,6 +1080,7 @@ static void generateColorMap()
 					int xl2 = maxi(x - 2, 0), xr2 = mini(x + 2, map.w - 1), yu2 = maxi(y - 2, 0), yd2 = mini(y + 2, map.h - 1);
 					hx = 0.5f * hx + 0.5f * (surf[xr2 + mapPitch] - surf[xl2 + mapPitch]) * 0.25f;
 					hy = 0.5f * hy + 0.5f * (surf[x + yd2 * map.w] - surf[x + yu2 * map.w]) * 0.25f;
+					hx *= 0.35f; hy *= 0.35f; // water lit almost flat, like Stable: tiny surface steps showed as stripes
 				}
 				float sandAmt = clampf(map.sand[i] * 0.5f, 0.f, 1.f) * (map.present[i].water ? 0.f : 1.f);
 				if (sandAmt > 0.f){
@@ -1136,8 +1120,13 @@ static void generateColorMap()
 				// reflect light about the normal, compare with view direction
 				float k2 = 2.f * (n.x * light.dir.x + n.y * light.dir.y + n.z * light.dir.z);
 				v3 rf = {k2 * n.x - light.dir.x, k2 * n.y - light.dir.y, k2 * n.z - light.dir.z};
-				float spec = powf(maxf(rf.x * v.x + rf.y * v.y + rf.z * v.z, 0.f), 48.f) * sunVis[i] * depthK * 255.f * 1.4f;
+				float spec = powf(maxf(rf.x * v.x + rf.y * v.y + rf.z * v.z, 0.f), 48.f) * sunVis[i] * depthK * 255.f * 0.5f; // soft: strong glints sparkled as speckles
 				r += spec * light.sunColor.x; g += spec * light.sunColor.y; b += spec * light.sunColor.z;
+				// shoreline foam stays bright after lighting (it was coming out grey)
+				float te = clampf(1.f - map.water[i].depth / 0.7f, 0.f, 1.f);
+				float lum = 0.4f + 0.6f * (1.f - light.night);
+				te = te * te * (3.f - 2.f * te) * 0.6f;
+				r += (240.f * lum - r) * te; g += (240.f * lum - g) * te; b += (235.f * lum - b) * te;
 			}
 			map.argbBuffer[i].r = (uint8_t)clampf(r, 0.f, 255.f);
 			map.argbBuffer[i].g = (uint8_t)clampf(g, 0.f, 255.f);
