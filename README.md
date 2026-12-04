@@ -1,113 +1,75 @@
 **▶ Play: <https://azp3001.github.io/water/>**
 
-# Readme
+# Sandbox
 
-This is fluid simulation and terrain editing toy written in C.
-The project is playable in the browser thanks to emscripten.
+A fluid simulation and terrain toy that runs in the browser. Pour water, lava, sand, stone and mist onto a landscape and watch them flow, erode, cool and settle.
 
-Play here: <https://benkt1.itch.io/sandbox>
+Written in C with SDL2 and compiled to WebAssembly with Emscripten. Based on [Sandbox by benkt1](https://benkt1.itch.io/sandbox) ([source](https://github.com/thisismyusernameongithub/Sandbox)).
 
 ![lava and water](versions/media/Screenshot_2024-03-30_224156.png)
 ![lava](versions/media/Screenshot_2024-03-26_224435.png)
 
-## Todo
+## Two versions
 
-- [ ] Move background to seperate layer so we don't need to redraw it.
-- [x] Remove esc quitting the game
-- [ ] water velocity is super high along some edge
-- [x] Try to make exported zip file smaller to improve loading time
-- [x] Remove updating window name to fps when DEBUG is not defined.
-- [ ] Add white color to edges / fast moving water to look like foam.
-- [ ] Add water to terrain generation.
-- [ ] Add erosion brush.
-- [ ] Make windbrush follow the direction and speed of the mouse.
-- [ ] Bug: Water velocity is messed up at the edge of the map, causes foam to spawn.
-- [ ] Make map buffers allocated.
-  - [ ] Make map resizable.
-  - [ ] Make starting camera position adjust to center over map regardless of size.
-- [ ] Try adding particles that spawn foam. use these as spawners for foam to get better looking foam transport.
-- [ ] Add all camera controls to mouse.
-- [ ] Add touch support.
-- [ ] Foam and sand transport doesn't work very good, mass isn't constant. Something to do with the advection, fix that.
-- [ ] Get nicer colors for stuff.
-- [ ] Make the html look nicer.
-- [ ] Make sediment have color that gets transported with the sediment.
-- [ ] Split map into chunks, each chunk should keep track of what sort of fluids/sand it contains so it only need to update what is present.
+Pick one under **Settings → Version** on the site. The choice is remembered.
 
-## Done
+| Version | Where | What it is |
+|---|---|---|
+| **Stable** | site root (`index.html`, `application.*`) | The original v18 build from itch.io, unchanged. |
+| **Experimental** | `experimental/` | Rebuilt from the source in `src/`, with the improvements below. Built automatically. |
 
-### v0.12
+### What Experimental adds
 
-- [x] Improved camera movement
+- **Water:** slower, ocean-like flow. Waves collide and heap up instead of passing through each other, small trailing ripples are damped, and no water is lost at the map edges.
+- **Beach and Stream maps:** a sea with crossing swells that come in sets and run up the sand, and a river from a spring.
+- **Foam and spray:** foam forms where water breaks, hits something, crests or runs up the shore, and lingers on wet sand.
+- **Sand:** flowing water carries sand, and the bed smooths out under water. Sand gets wet and dries slowly, with a damp margin around water.
+- **Lighting:**
+  - Time of day with a moving sun and moon, plus soft shadows and ambient occlusion.
+  - Clear water with sun caustics, reflections and highlights.
+  - Lava that glows at night.
+  - Wind ripples on sand.
+- **Page:** dark mode, a layout that fits phones, tablets and desktops, and touch controls. No accidental page zoom or text selection.
 
-### v0.10
+## Controls
 
-- [x] Seperated rendering and simulation into seperate threads.
+| Action | Mouse / keyboard | Touch |
+|---|---|---|
+| Add material | Left mouse button | One finger (with **Touch: Add**) |
+| Remove material | Right mouse button | One finger (with **Touch: Remove**) |
+| Move camera | W A S D | Two-finger drag |
+| Rotate | Q / E | Two-finger twist |
+| Zoom | R / F | Pinch |
+| Pick tool | 1–6, or the Tool panel | Tool panel |
 
-### v0.9
+Settings also has brush amount and radius, terrain generation (Generate, Stream, Beach), and the time of day.
 
-- [x] Bug: Lava and mist bleeds over to the other side of the map if you add it over the map edge.
-- [x] Add a version number.
-- [x] Make transparent things sample the background framebuffer.
-- [x] Move zooming camera to a function so the same code isn't everywhere.
-- [-] ~~Move rendering to different layers.~~
-- [x] Make sure colors cannot overflow.
-- [x] Move simulation functions into its own .c file
-- [-] ~~Move project to Clion~~
-- [x] Add back lava.
-- [x] Add back mist.
-- [x] Move drawPoint and drawLine into window.c
-- [x] Add back foam.
+## Building
 
-## Ideas
+You don't need to build anything yourself. Every push to `main` that changes `src/`, `Resources/`, `dependencies/` or `build.sh` triggers GitHub Actions (`.github/workflows/build-experimental.yml`). The workflow builds `experimental/` with Emscripten and commits the result, and GitHub Pages serves the site from the root of `main`.
 
-### Multithreading
+To build locally, install the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) and run:
 
-Drawcolumn borde funkar bra att multithreada, problem kanske med map data som finns i flera kolumner samtidigt. DÅ kan jag dela in skärmen i grupper med kolumner och så kör jag förs en batch med trådar som tar varannan grupp och sedan när dom är klara tar jag resten. På så sätt borde inte någon data hanteras av flera trådar samtidigt.
-Samma princip borde gå att applicera på simuleringen, Jag delar in kartan i segment och kör dom i två omgångar på så sätt att ingen tråd nuddar samma data samtidigt.
+```sh
+bash ./build.sh        # writes experimental/application.{js,wasm,data}
+python3 -m http.server # then open http://localhost:8000/experimental/
+```
 
-### sand optimization
+`coi-serviceworker.js` adds the cross-origin isolation headers that the threaded Stable build needs on GitHub Pages.
 
-Istället för att gå igenom varje cell och kolla efter celler som är lägre (Då måste vi kolla 9 celler för varje cell). Så kan vi gå igenom varje cell och kolla efter celler som är högre
+## Project layout
 
-## Notes
+```
+index.html, application.*   Stable site (v18, do not edit)
+experimental/               Experimental site (built output, do not edit by hand)
+src/                        C source: application.c (game, lighting, scenarios),
+                            simulation.c (fluids, erosion), render.c, terrainGeneration.c, window.c
+Resources/                  Fonts and assets packed into application.data
+build.sh                    Emscripten build for experimental/
+```
 
-Build by running make with command:
-C:\msys64\usr\bin\make.exe
+## References
 
-Visa källkod i firefox, lägg i länkarn
--gsource-map --source-map-base <http://127.0.0.1:5500/>
-
-från gammalt projekt
-//emcc main.c -std=c17 -s WASM=1 -s USE_SDL=2 -s -s USE_SDL_IMAGE=2 -s DISABLE_DEPRECATED_FIND_EVENT_TARGET_BEHAVIOR=0 -s SDL2_IMAGE_FORMATS='["png"]' -s TOTAL_MEMORY=536870912 -s USE_PTHREADS=1 -s PTHREAD_POOL_SIZE=4 ^C-preload-file assets -O3 --profiling -o index.js
-
-J. O’Brien and J. K. Hodgins. Dynamic simulation of splash-
-ing fluids. In Proceedings of Computer Animation’95, pages
-198–205, 1995.
-<https://smartech.gatech.edu/bitstream/handle/1853/3599/94-32.pdf>
-
-Fast Hydraulic Erosion Simulation and Visualization on
-GPU
-Xing Mei, Philippe Decaudin, Bao-Gang Hu
-<https://hal.inria.fr/file/index/docid/402079/filename/FastErosion_PG07.pdf>
-
-### launch.json
-
-Paste this in launch.json, this disables CORS as well as enables multithreading in wasm
-
-{
-    // Use IntelliSense to learn about possible attributes.
-    // Hover to view descriptions of existing attributes.
-    // For more information, visit: <https://go.microsoft.com/fwlink/?linkid=830387>
-    "version": "0.2.0",
-    "configurations": [
-        {
-            "type": "chrome",
-            "request": "launch",
-            "name": "Launch Chrome against localhost",
-            "url": "http://127.0.0.1:5500/index.html",
-            "webRoot": "${workspaceFolder}",
-            "runtimeArgs": ["--disable-web-security","--user-data-dir=c:\\chrome-browser", "--js-flags=--experimental-wasm-threads", "--enable-features=WebAssembly,SharedArrayBuffer"]
-        }
-    ]
-}
+- J. O'Brien and J. K. Hodgins, *Dynamic simulation of splashing fluids*, Computer Animation '95. <https://smartech.gatech.edu/bitstream/handle/1853/3599/94-32.pdf>
+- X. Mei, P. Decaudin, B.-G. Hu, *Fast Hydraulic Erosion Simulation and Visualization on GPU*. <https://hal.inria.fr/file/index/docid/402079/filename/FastErosion_PG07.pdf>
+- Ranmantaru, *Water erosion on heightmap terrain*. <https://ranmantaru.com/blog/2011/10/08/water-erosion-on-heightmap-terrain/>
