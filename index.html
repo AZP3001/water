@@ -5,7 +5,6 @@
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
     <title>Sandbox</title>
-    <script>if (localStorage.sandboxChannel === 'experimental') location.replace('experimental/');</script>
     <script src="coi-serviceworker.js"></script>
   </head>
   <body style="background: #121417; color: #e6e6e6">
@@ -124,13 +123,6 @@
               </div>
 
             </div>
-          </fieldset>
-          <fieldset>
-            <legend>Version</legend>
-            <select id="channel" onchange="localStorage.sandboxChannel=this.value; location.href=this.value==='experimental'?'experimental/':'./';">
-              <option value="stable" selected>Stable (v18)</option>
-              <option value="experimental">Experimental (rebuild from source)</option>
-            </select>
           </fieldset>
           <fieldset>
             <legend>Environment</legend>
