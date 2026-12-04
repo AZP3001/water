@@ -16,7 +16,7 @@ const C = {
 let m;
 const cam = { x: 0, y: 0, rot: 0, zoom: 0.3 };
 const cursor = { tool: 'water', radius: 15, amount: 10, sx: -1, sy: -1, cell: -1, wx: 0, wy: 0, pwx: 0, pwy: 0, paint: 0 };
-let stoneCol, sedCol, colR, colG, colB, litR, litG, litB, blurR, blurG, blurB, shadow;
+let stoneCol, sedCol, colR, colG, colB, packed, blurR, blurG, blurB, shadow;
 
 // Map building runs a slice per frame (see frame()) so big maps don't freeze the page; progress bar + cancel.
 let job = null;
@@ -37,7 +37,7 @@ function* buildMap(size) {
 function useMap(nm) {
   const resized = !m || m.w !== nm.w;
   m = nm; ({ stoneCol, sedCol } = nm);
-  if (resized) [colR, colG, colB, litR, litG, litB, blurR, blurG, blurB, shadow] = Array.from({ length: 10 }, () => new Float32Array(nm.n));
+  if (resized) { [colR, colG, colB, blurR, blurG, blurB, shadow] = Array.from({ length: 7 }, () => new Float32Array(nm.n)); packed = new Uint32Array(nm.n); }
   resetDroplets();
   if (resized) fitCamera();
 }
@@ -124,7 +124,7 @@ function shadowMap() {
 }
 
 function colorMap(now) {
-  const { w, h, height, water, lava, mist, sand, sandTint, susSed, susTint, foam, lavaFoam, wet } = m;
+  const { w, h, height, water, lava, mist, sand, sandTint, susSed, susTint, foam, lavaFoam } = m;
   const a = s2w(0, 0), b = s2w(0, H); let ux = a[0] - b[0], uy = a[1] - b[1]; const ul = Math.hypot(ux, uy); ux /= ul; uy /= ul;
   const glareAt = (i, x, y) => {
     if (x === 3 || y === 3 || x === w - 3 || y === h - 3 || x < 1 || y < 1 || x > w - 2 || y > h - 2) return 0;
@@ -158,9 +158,6 @@ function colorMap(now) {
         mix([C.sand[0] + (C.sandDark[0] - C.sand[0]) * st, C.sand[1] + (C.sandDark[1] - C.sand[1]) * st, C.sand[2] + (C.sandDark[2] - C.sand[2]) * st], q);
       }
       mix(C.white, glareAt(i, x, y));
-    } else if (wet[i] > 0) { // wet ground: glare + darkening, like the original wet map
-      mix(C.white, glareAt(i, x, y) * wet[i]);
-      mix(C.black, 0.2 * wet[i]);
     }
     if (foam[i] > 0) mix(C.foam, Math.min(foam[i] / 10, 1));
     if (cursor.cell >= 0 && x > 2 && y > 2 && x < w - 2 && y < h - 2) { // brush marker
@@ -170,24 +167,25 @@ function colorMap(now) {
     colR[i] = r; colG[i] = g; colB[i] = bl;
     if (mist.d[i] > 0) hasMist = true;
     const s = isLava ? 1 : shadow[i];
-    litR[i] = r * s * LIGHT; litG[i] = g * s * LIGHT; litB[i] = bl * s * LIGHT;
+    packed[i] = pack(r * s * LIGHT, g * s * LIGHT, bl * s * LIGHT);
   }
   if (!hasMist) return;
   if (now - lastBlur > 100) { lastBlur = now; blur(colR, blurR); blur(colG, blurG); blur(colB, blurB); }
-  // Mist: march a ray away from the viewer through the mist and blend what it hits (blurred) with mist colour.
+  // Mist, as getTileColorMist in the original: march a ray away from the viewer from the mist surface; it counts
+  // the mist it passes and stops once it has sunk through this cell's mist, showing what is there (blurred by depth).
   const k = 1 / (S2 * cam.zoom);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = x + y * w; if (mist.d[i] <= 0) continue;
-    const top = height[i]; let md = 0, r = C.mist[0], g = C.mist[1], bl = C.mist[2];
+    const ground = height[i] - mist.d[i]; let md = 0, r = 255, g = 0, bl = 0;
     for (let d = 0; d < 300; d += 0.99) {
-      const X = (x + ux * d) | 0, Y = (y + uy * d) | 0, ray = top - d * 0.79;
-      if (X < 0 || Y < 0 || X >= w || Y >= h) { // left the map: see the background behind it
+      const X = (x + ux * d) | 0, Y = (y + uy * d) | 0, ray = height[i] - d * 0.79;
+      if (X < 0 || Y < 0 || X >= w || Y >= h) { // left the map: background behind it
         const q = Math.min(Math.max((w2s(X, Y)[1] - ray * k) / H, 0), 1);
         r = BG_TOP[0] + (BG_BOT[0] - BG_TOP[0]) * q; g = BG_TOP[1] + (BG_BOT[1] - BG_TOP[1]) * q; bl = BG_TOP[2] + (BG_BOT[2] - BG_TOP[2]) * q; break;
       }
       const j = X + Y * w;
-      if (height[j] > ray) md += 0.99;
-      if (height[j] - mist.d[j] > ray) {
+      if (ground + mist.d[j] > ray) md += 0.99;
+      if (ground > ray) {
         const q = Math.min(Math.max(md / 20, 0.1), 1);
         r = colR[j] + (blurR[j] - colR[j]) * q; g = colG[j] + (blurG[j] - colG[j]) * q; bl = colB[j] + (blurB[j] - colB[j]) * q; break;
       }
@@ -195,7 +193,7 @@ function colorMap(now) {
     const q = Math.min(Math.max(md / 50, 0.1), 1);
     r += (C.mist[0] - r) * q; g += (C.mist[1] - g) * q; bl += (C.mist[2] - bl) * q;
     const s = lava.d[i] > 0.01 ? 1 : shadow[i];
-    litR[i] = r * s * LIGHT; litG[i] = g * s * LIGHT; litB[i] = bl * s * LIGHT;
+    packed[i] = pack(r * s * LIGHT, g * s * LIGHT, bl * s * LIGHT);
   }
 }
 
@@ -217,16 +215,14 @@ function blur(src, dst) {
 
 // ---------- isometric height-field renderer ----------
 // For each screen column, walk the ground plane from the front of the screen to the back and draw the terrain
-// lifted by its height, painting only what is above everything drawn so far. Height and colour are
-// interpolated between cells so close-ups are smooth instead of blocky.
+// lifted by its height, painting only what is above everything drawn so far (one colour per cell, like the original).
 function render(now) {
   buf.fill(0); pick.fill(-1);
   const { w, h, height } = m;
   let maxH = 0; for (let i = 0; i < m.n; i++) if (height[i] > maxH) maxH = height[i];
   const k = 1 / (S2 * cam.zoom), extra = Math.ceil(maxH * k) + 2, sy0 = H + extra;
   const o = s2w(0, sy0), e = s2w(0, sy0 - 1), dx = e[0] - o[0], dy = e[1] - o[1], col = s2w(1, sy0), cx = col[0] - o[0], cy = col[1] - o[1];
-  const grid = cam.zoom < 0.3 ? 1 - 1 / (cam.zoom * 255) : 1; // original darkens the first pixel of each tile when zoomed in
-  const smooth = cam.zoom < 1;
+  const gridOn = cam.zoom < 0.3, gf = 1 - 1 / (cam.zoom * 255); // original darkens the first pixel of each tile when zoomed in
   for (let sx = 0; sx < W; sx++) {
     const px = o[0] + cx * sx, py = o[1] + cy * sx;
     let t0 = 0, t1 = sy0;
@@ -238,29 +234,14 @@ function render(now) {
     if (t0 > t1) continue;
     let ybuf = Math.min(H, Math.ceil(sy0 - t0)), prev = -1;
     for (let t = Math.ceil(t0); t <= t1; t++) {
-      const wx = px + dx * t, wy = py + dy * t, ix = wx | 0, iy = wy | 0, i = ix + iy * w;
-      let hv, i0 = i, fx = 0, fy = 0, i1 = i, i2 = i, i3 = i;
-      if (smooth) { // bilinear between the 4 nearest cell centres
-        const gx = Math.min(Math.max(wx - 0.5, 0), w - 1.001), gy = Math.min(Math.max(wy - 0.5, 0), h - 1.001), jx = gx | 0, jy = gy | 0;
-        fx = gx - jx; fy = gy - jy; i0 = jx + jy * w; i1 = i0 + 1; i2 = i0 + w; i3 = i2 + 1;
-        hv = (height[i0] * (1 - fx) + height[i1] * fx) * (1 - fy) + (height[i2] * (1 - fx) + height[i3] * fx) * fy;
-      } else hv = height[i];
-      let ys = (sy0 - t - hv * k) | 0;
+      const i = ((px + dx * t) | 0) + ((py + dy * t) | 0) * w;
+      let ys = (sy0 - t - height[i] * k) | 0;
       if (ys < ybuf) {
         if (ys < 0) ys = 0;
-        let r, g, b;
-        if (smooth) {
-          const a0 = (1 - fx) * (1 - fy), a1 = fx * (1 - fy), a2 = (1 - fx) * fy, a3 = fx * fy;
-          r = litR[i0] * a0 + litR[i1] * a1 + litR[i2] * a2 + litR[i3] * a3;
-          g = litG[i0] * a0 + litG[i1] * a1 + litG[i2] * a2 + litG[i3] * a3;
-          b = litB[i0] * a0 + litB[i1] * a1 + litB[i2] * a2 + litB[i3] * a3;
-        } else { r = litR[i]; g = litG[i]; b = litB[i]; }
-        const gf = i !== prev ? grid : 1;
-        let p = ys * W + sx; buf[p] = pack(r * gf, g * gf, b * gf); pick[p] = i;
-        if (ys + 1 < ybuf) {
-          const side = pack(r * 0.85, g * 0.85, b * 0.85); // cliff faces slightly darker
-          for (let Y = ys + 1; Y < ybuf; Y++) { p += W; buf[p] = side; pick[p] = i; }
-        }
+        let c = packed[i];
+        if (gridOn && i !== prev) { const v = c; c = pack((v & 255) * gf, (v >> 8 & 255) * gf, (v >> 16 & 255) * gf); }
+        let p = ys * W + sx;
+        for (let Y = ys; Y < ybuf; Y++, p += W) { buf[p] = c; pick[p] = i; }
         ybuf = ys;
         if (ybuf <= 0) break;
       }

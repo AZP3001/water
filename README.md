@@ -35,7 +35,7 @@ I erode whole map, Space pause.
 - [x] Water velocity super high along some edge / velocity bug at the map edge – the map edge is now a wall (no flow through it) instead of moving water back from the border cells.
 - [x] Make exported zip file smaller – no WASM: the whole site is a few tens of KB.
 - [x] Remove updating window name to fps – fps shows in a corner.
-- [x] White foam on fast moving water – foam forms where water runs fast in shallow places (rapids, waterfalls, shores).
+- [x] White foam – the original's foam rule (where water piles up), plus foam spawner particles where it is strongest.
 - [x] Add water to terrain generation – **Water level** slider fills low ground.
 - [x] Erosion brush – **⛏ Erode** tool runs droplet erosion inside the brush.
 - [x] Wind brush follows mouse direction and speed – drag with **🌬 Wind** to push mist (and a little water).
@@ -52,6 +52,6 @@ I erode whole map, Space pause.
 All graphics effects of the original are kept and use its colours: shadows, water and lava glare, foam, mist ray-marching
 with a 20px Gaussian blur and the background showing through, tile-edge darkening when zoomed in, the debug text
 (**Debug info**) and the million "bouncy balls" droplets (**Bouncy balls**, off by default because they cover the map).
-New on top: height and colour are interpolated between cells so close-ups are smooth, cliff faces are shaded and the
-canvas renders at the screen's real resolution. The original's water spring is back (**Spring** in settings), the
+Each cell is drawn with its own colour like the original (fine detail), and the canvas renders at the screen's real
+resolution so it is not blurry or pixelated. Foam and mist follow the original's rules exactly. The original's water spring is back (**Spring** in settings), the
 simulation runs one step per frame like the original, and new maps build a slice per frame with a progress bar and **Cancel**. Not ported: the unfinished GPU code paths.

@@ -225,19 +225,16 @@ export function step(m, dt, dtReal) {
   }
 
   for (let y = 1; y < h - 1; y++) for (let x = 1, i = 1 + y * w; x < w - 1; x++, i++) {
-    const wd = water.d[i];
-    if (wd > 0.01) {
-      // Foam where water moves fast, mostly in shallow water: rapids, waterfalls and shorelines.
-      const sp = Math.hypot(vx[i], vy[i]) / Math.max(wd, 1);
-      const make = Math.max(0, sp - 1.2) * 3 * dtReal;
-      if (make > 0) {
-        foam[i] += make;
-        if (make > 0.5 * dtReal * 3 && m.spawners.length < 600 && Math.random() < 0.02) m.spawners.push({ x: x + 0.5, y: y + 0.5, amount: 4 });
-      }
-      wet[i] = 1;
-    } else if (wet[i] > 0) wet[i] = Math.max(0, wet[i] - 0.03 * dtReal);
-    foam[i] = Math.min(foam[i], 1000);
-    foam[i] -= Math.min(foam[i], (wd > 0.01 ? 1 : 5) * dtReal);
+    const wd = water.d[i], { R, D, L, U } = water;
+    // original foam rule: foam where much more water flows in than out (water piling up, waves breaking)
+    const inflow = R[i - 1] + D[i - w] + L[i + 1] + U[i + w] - (R[i] + D[i] + L[i] + U[i]);
+    if (inflow > 10) {
+      const velDiff = vx[i] * 2 - vx[i - 1] - vx[i + 1] + vy[i] * 2 - vy[i - w] - vy[i + w];
+      foam[i] += velDiff * 0.1 * dtReal;
+      if (velDiff > 20 && m.spawners.length < 300 && Math.random() < 0.01) m.spawners.push({ x: x + 0.5, y: y + 0.5, amount: 2 });
+    }
+    foam[i] = Math.max(0, Math.min(foam[i], 1000));
+    foam[i] -= Math.min(foam[i], 1 * dtReal);
 
     const ld = lava.d[i];
     if (ld > 0) {
