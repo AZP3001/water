@@ -1161,7 +1161,7 @@ static void simulation(float dTime)
             int nearDrivenEdge = scenario.type != SCN_NONE && (x > w - 14 || y > h - 14); // forced sea/drain edge, not real surf
             if (wdep > 0.02f && !nearDrivenEdge) {
                 // fast shallow water breaks (rapids, wave fronts on a beach), converging/churning water foams
-                float breaking = maxf(speed - 6.f, 0.f) * minf(2.f / (wdep + 0.5f), 1.5f);
+                float breaking = maxf(speed - 10.f, 0.f) * 0.6f * minf(2.f / (wdep + 0.5f), 1.5f);
                 float churn = maxf(fabsf(velDiff) - 8.f, 0.f) * 0.15f;
                 map.foamLevel[x+y*w] += (breaking + churn) * 0.9f * dTime;
                 map.foamLevel[x+y*w] -= map.foamLevel[x+y*w] * 0.35f * dTime;  // bubbles pop
