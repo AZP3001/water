@@ -1283,6 +1283,36 @@ static void simulation(float dTime)
 	for (int k = 0; k < 2; k++)
 		simFluid(map.water, map.height, 9.81f, 0.f, map.tileWidth, w, h, 0.995f, 0.5f * minf(dTime*program.simSpeed, 0.13f));
 
+	// Wave collisions. The pipe model is linear, so opposing waves would pass through each other.
+	// Where flows meet head-on, they stop each other, the water heaps up into a peak (mass pulled
+	// from the neighbours), and the peak throws off foam and spray. The peak then collapses and rings outward.
+	{
+		static float dd[MAPW * MAPH];
+		memset(dd, 0, sizeof(dd));
+		for (int y = 2; y < h - 2; y++){
+			for (int x = 2; x < w - 2; x++){
+				int i = x + y * w;
+				if (map.water[i].depth < 0.1f) continue;
+				fluid_t *L = &map.water[i - 1], *R = &map.water[i + 1], *U = &map.water[i - w], *D = &map.water[i + w];
+				float c = minf(L->right, R->left) + minf(U->down, D->up); // head-on inflow
+				if (c < 0.05f) continue;
+				// inelastic: the opposing streams lose most of their momentum into the collision
+				float keep = 1.f / (1.f + 2.f * c);
+				L->right *= keep; R->left *= keep; U->down *= keep; D->up *= keep;
+				// heap up: move water from the four neighbours into the collision tile
+				float take = minf(c * 0.25f * dTime * 6.f, 0.5f);
+				int nb[4] = {i - 1, i + 1, i - w, i + w};
+				for (int n = 0; n < 4; n++){
+					float t = minf(take, map.water[nb[n]].depth * 0.2f);
+					dd[nb[n]] -= t; dd[i] += t;
+				}
+				if (map.foamLevel[i] < 8.f) map.foamLevel[i] += c * 6.f * dTime;
+				map.mist[i].depth += c * 0.4f * dTime; // spray
+			}
+		}
+		for (int i = 0; i < w * h; i++) map.water[i].depth += dd[i];
+	}
+
 	scenario.time += dTime;
 	if (scenario.type == SCN_STREAM){
 		// Spring where the channel starts, drain along the two front edges
