@@ -161,6 +161,16 @@ struct{
 //Function prototypes from terrainGeneration.c
 void generateTerrain(float maxHeight, float detail, float sand, float xOffset, float yOffset, int mapW, int mapH, Map* map);
 void erode(int w, int h, float* stone, float* sand);
+void generateStreamTerrain(int w, int h, Map* map, float seed);
+void generateBeachTerrain(int w, int h, Map* map, float seed, float seaLevel);
+
+// Scenario maps keep driving the water after generation: a river source, or sea waves
+static struct {
+	enum { SCN_NONE, SCN_STREAM, SCN_BEACH } type;
+	float seaLevel;
+	float time;
+	int sourceX, sourceY; // where the river starts
+} scenario = { .type = SCN_NONE, .seaLevel = 14.f };
 void oldErode(int w, int h, float* stone, float* sand);
 
 
@@ -238,7 +248,7 @@ void changeMapGenDetail(float detail)
 	terrainGen.detail = detail;
 	if(terrainGen.autoGenerate)
 	{
-		generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
+		scenario.type = SCN_NONE; generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
 	}
 }
 EMSCRIPTEN_KEEPALIVE
@@ -247,13 +257,44 @@ void changeSandHeight(float sand)
 	terrainGen.sand = sand;
 	if(terrainGen.autoGenerate)
 	{
-		generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
+		scenario.type = SCN_NONE; generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
 	}
+}
+static void afterNewMap()
+{
+	memset(map.foamLevel, 0, sizeof(map.foamLevel));
+	memset(map.susSed, 0, sizeof(map.susSed));
+	memset(map.wetMap, 0, sizeof(map.wetMap));
+	map.flags.updateShadowMap = 1;
+	map.flags.updateColorMap = 1;
+}
+EMSCRIPTEN_KEEPALIVE
+void generateStreamMap()
+{
+	scenario.type = SCN_STREAM;
+	scenario.time = 0.f;
+	generateStreamTerrain(map.w, map.h, &map, (float)(rand() % 1000) * 0.37f);
+	// the river starts at the lowest ground near the back corner
+	float best = 1e9f;
+	for (int y = 6; y < 50; y++) for (int x = 6; x < 50; x++){
+		if (x + y > 56) continue;
+		float g = map.stone[x + y * map.w] + map.sand[x + y * map.w];
+		if (g < best) { best = g; scenario.sourceX = x; scenario.sourceY = y; }
+	}
+	afterNewMap();
+}
+EMSCRIPTEN_KEEPALIVE
+void generateBeachMap()
+{
+	scenario.type = SCN_BEACH;
+	scenario.time = 0.f;
+	generateBeachTerrain(map.w, map.h, &map, (float)(rand() % 1000) * 0.37f, scenario.seaLevel);
+	afterNewMap();
 }
 EMSCRIPTEN_KEEPALIVE
 void generateMap()
 {
-	generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
+	scenario.type = SCN_NONE; generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
 }
 EMSCRIPTEN_KEEPALIVE
 void setAutoGenerate(int yesPleaseDoThat)
@@ -268,7 +309,7 @@ void setmapGenX(int x)
 	terrainGen.x = x;
 	if(terrainGen.autoGenerate)
 	{
-		generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
+		scenario.type = SCN_NONE; generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
 	}
 }
 EMSCRIPTEN_KEEPALIVE
@@ -277,7 +318,7 @@ void setmapGenY(int y)
 	terrainGen.y = y;
 	if(terrainGen.autoGenerate)
 	{
-		generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
+		scenario.type = SCN_NONE; generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
 	}
 }
 
@@ -1092,7 +1133,8 @@ static void simulation(float dTime)
             float wdep = map.water[x+y*w].depth;
             float vx = map.waterVel[x+y*w].x, vy = map.waterVel[x+y*w].y;
             float speed = sqrtf(vx*vx + vy*vy);
-            if (wdep > 0.02f) {
+            int nearDrivenEdge = scenario.type != SCN_NONE && (x > w - 14 || y > h - 14); // forced sea/drain edge, not real surf
+            if (wdep > 0.02f && !nearDrivenEdge) {
                 // fast shallow water breaks (rapids, wave fronts on a beach), converging/churning water foams
                 float breaking = maxf(speed - 6.f, 0.f) * minf(2.f / (wdep + 0.5f), 1.5f);
                 float churn = maxf(fabsf(velDiff) - 8.f, 0.f) * 0.15f;
@@ -1215,6 +1257,38 @@ static void simulation(float dTime)
 	// step keeps deep water stable (the single big step needed heavy friction to avoid spikes)
 	for (int k = 0; k < 2; k++)
 		simFluid(map.water, map.height, 9.81f, 0.f, map.tileWidth, w, h, 0.995f, 0.5f * minf(dTime*program.simSpeed, 0.13f));
+
+	scenario.time += dTime;
+	if (scenario.type == SCN_STREAM){
+		// Spring where the channel starts, drain along the two front edges
+		for (int y = -3; y <= 3; y++){
+			for (int x = -3; x <= 3; x++){
+				int sx = scenario.sourceX + x, sy = scenario.sourceY + y;
+				if (x * x + y * y > 9 || sx < 3 || sy < 3) continue;
+				map.water[sx + sy * w].depth += 9.f * dTime;
+			}
+		}
+		for (int y = 3; y < h - 3; y++){
+			for (int x = 3; x < w - 3; x++){
+				if (x > w - 8 || y > h - 8) map.water[x + y * w].depth *= 0.9f; // water leaves the map
+			}
+		}
+	} else if (scenario.type == SCN_BEACH){
+		// Drive the sea at the two front edges: a swell plus a slower set, so waves vary
+		float t = scenario.time;
+		for (int y = 3; y < h - 3; y++){
+			for (int x = 3; x < w - 3; x++){
+				int edge = mini(w - 4 - x, h - 4 - y); // tiles from the front edges
+				if (edge > 5) continue;
+				float phase = (x - y) * 0.015f;
+				float wave = 1.6f * sinf(t * 0.95f + phase) + 0.6f * sinf(t * 0.37f + phase * 2.f + 1.3f);
+				float target = scenario.seaLevel + wave;
+				int i = x + y * w;
+				float want = maxf(target - map.height[i], 0.f);
+				map.water[i].depth += (want - map.water[i].depth) * 0.25f;
+			}
+		}
+	}
 
 	// Damp grid-sized ripples (a known artifact of this fluid model) by exchanging a little water
 	// between wet neighbours toward a level surface. Mass is conserved; long waves are barely touched.
@@ -1416,7 +1490,7 @@ static void init()
     }, cursor.amount, cursor.radius);
 
 
-	generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
+	scenario.type = SCN_NONE; generateTerrain(terrainGen.maxHeight, terrainGen.detail, terrainGen.sand, terrainGen.x, terrainGen.y, map.w, map.h, &map);
 
 
 	map.flags.updateShadowMap = 1; // make sure shadows are updated after map load
@@ -1495,6 +1569,8 @@ static void init()
 	}
 
 #ifndef __EMSCRIPTEN__
+	if (getenv("SANDBOX_MAP") && !strcmp(getenv("SANDBOX_MAP"), "stream")) generateStreamMap();
+	if (getenv("SANDBOX_MAP") && !strcmp(getenv("SANDBOX_MAP"), "beach")) generateBeachMap();
 	if (getenv("SANDBOX_TIME")) timeOfDay = atof(getenv("SANDBOX_TIME")); // native test hook
 	if (getenv("SANDBOX_DAYSPEED")) daySpeed = atof(getenv("SANDBOX_DAYSPEED"));
 #endif

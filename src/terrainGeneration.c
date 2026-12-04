@@ -534,3 +534,75 @@ void oldErode(int w, int h, float* stone, float* sand)
 
 
 }
+
+
+// ---------------------------------------------------------------------------
+// Scenario maps. u runs from the back corner (0,0) to the front corner (w,h) of the default view,
+// v across it, both in tiles.
+// ---------------------------------------------------------------------------
+
+static void clearMap(Map* map, int w, int h)
+{
+	fluid_t empty = {0};
+	for (int i = 0; i < w * h; i++){
+		map->stone[i] = 0.f; map->sand[i] = 0.f;
+		map->water[i] = empty; map->lava[i] = empty; map->mist[i] = empty;
+		map->foamLevel[i] = 0.f; map->lavaFoamLevel[i] = 0.f; map->susSed[i] = 0.f; map->wetMap[i] = 0;
+	}
+}
+
+// River through rolling hills, flowing from the back corner to the front corner.
+// Returns the channel centre offset function via *phase (used for the water source).
+void generateStreamTerrain(int w, int h, Map* map, float seed)
+{
+	clearMap(map, w, h);
+	float L = sqrtf((float)(w * w + h * h));
+	for (int y = 0; y < h; y++){
+		for (int x = 0; x < w; x++){
+			float u = (x + y) / sqrtf(2.f), v = (x - y) / sqrtf(2.f); // along / across the valley
+			float t = u / (L * 0.7071f * 1.41f);                       // 0 back .. 1 front
+			float centre = 28.f * sinf(u * 0.022f + seed) + 10.f * stb_perlin_noise3(u * 0.01f, seed, 0.f, 0, 0, 0);
+			float d = (v - centre);
+			float hills = 0.f, amp = 1.f, f = 1.f;
+			for (int o = 0; o < 5; o++, amp *= 0.5f, f *= 2.f)
+				hills += amp * stb_perlin_noise3(x * 0.012f * f, y * 0.012f * f, seed * 3.f, 0, 0, 0);
+			float valley = 1.f - expf(-(d * d) / (2.f * 38.f * 38.f));       // 0 in the valley .. 1 on the hills
+			float base = 46.f - 34.f * t;                                      // downhill toward the front
+			float ground = base + valley * (18.f + 22.f * hills) + 3.f * hills;
+			float channel = 7.f * expf(-(d * d) / (2.f * 5.5f * 5.5f));        // river bed
+			float surface = maxf(ground - channel, 1.f);
+			// sandy banks and valley floor, rock on the hills
+			float sandDepth = clampf(3.5f * (1.f - valley) + 1.5f * expf(-(d * d) / (2.f * 12.f * 12.f)), 0.f, 4.f);
+			map->sand[x + y * w] = sandDepth;
+			map->stone[x + y * w] = maxf(surface - sandDepth, 0.f);
+			// start with water already in the channel
+			map->water[x + y * w].depth = maxf((ground - 4.f) - surface, 0.f) * 0.8f;
+		}
+	}
+}
+
+// Dunes falling to a beach and the sea at the front of the map.
+void generateBeachTerrain(int w, int h, Map* map, float seed, float seaLevel)
+{
+	clearMap(map, w, h);
+	for (int y = 0; y < h; y++){
+		for (int x = 0; x < w; x++){
+			float u = (x + y) / (float)(w + h);                    // 0 back .. 1 front
+			float wob = 0.05f * stb_perlin_noise3(x * 0.01f, y * 0.01f, seed, 0, 0, 0);
+			float s = u + wob;
+			// land: high dunes at the back, a gentle beach, then a sloping sea floor
+			float ground;
+			if (s < 0.45f)      ground = seaLevel + 6.f + (0.45f - s) * 70.f;
+			else if (s < 0.62f) ground = seaLevel + 6.f - (s - 0.45f) / 0.17f * 8.f;   // beach slope
+			else                ground = seaLevel - 2.f - (s - 0.62f) * 45.f;          // sea floor
+			ground = maxf(ground, 1.f);
+			float dunes = 0.f;
+			if (s < 0.5f) dunes = (stb_perlin_ridge_noise3(x / 70.f, y / 70.f, seed, 2.f, 0.5f, 1.f, 3, 0, 0, 0)) * 7.f * clampf((0.5f - s) * 8.f, 0.f, 1.f);
+			float rock = maxf(stb_perlin_noise3(x * 0.02f, y * 0.02f, seed + 9.f, 0, 0, 0) - 0.35f, 0.f) * 40.f * (1.f - u);
+			map->sand[x + y * w] = 4.f + dunes;
+			map->stone[x + y * w] = maxf(ground - 4.f + rock, 0.f);
+			float surface = map->stone[x + y * w] + map->sand[x + y * w];
+			map->water[x + y * w].depth = maxf(seaLevel - surface, 0.f);
+		}
+	}
+}
