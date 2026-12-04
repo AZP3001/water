@@ -881,7 +881,7 @@ static void generateColorMap()
 				float wd = map.water[x + mapPitch].depth;
 				// wet sand under shallow water
 				argb = lerpargb(argb, pallete.black, 0.12f * minf(wd * 4.f, 1.f));
-				argb = lerpargb(argb, pallete.water, 0.25f + 0.5f * (1.f - expf(-wd * 0.35f))); // tinted teal even when thin, bed still visible // clear: the bed stays visible
+				argb = lerpargb(argb, pallete.water, 0.45f + 0.45f * (1.f - expf(-wd * 0.5f))); // reads as a body of water; bed shows through only in the shallows // clear: the bed stays visible
 				argb = lerpargb(argb, pallete.waterDark, 1.f - expf(-wd * 0.022f));
 
 
@@ -917,20 +917,17 @@ static void generateColorMap()
 					argb = lerpargb(argb, pallete.waterDark, clampf(-cv * 1.5f, 0.f, 0.2f) * depthOk);
 				}
 
-				// Shoreline: a crisp bright line where the water's edge meets dry ground
-				if (x > 1 && y > 1 && x < map.w - 2 && y < map.h - 2){
-					int i0 = x + mapPitch;
-					int edge = !map.present[i0+1].water + !map.present[i0-1].water + !map.present[i0+map.w].water + !map.present[i0-map.w].water;
-					int edge2 = !map.present[i0+2].water + !map.present[i0-2].water + !map.present[i0+2*map.w].water + !map.present[i0-2*map.w].water;
-					if (edge) argb = lerpargb(argb, pallete.foam, minf(0.45f + 0.15f * edge, 0.8f));
-					else if (edge2) argb = lerpargb(argb, pallete.foam, 0.25f); // soft second row: a line, not dots
+				// Shoreline: the thinning water at the edge turns bright white; depth is continuous, so the line is smooth
+				{
+					float t = clampf(1.f - wd / 0.35f, 0.f, 1.f);
+					argb = lerpargb(argb, pallete.foam, 0.8f * t * t * (3.f - 2.f * t));
 				}
 
 				// Caustics: slow interference pattern, strongest in shallow water
 				float depth = map.water[x + mapPitch].depth;
 				if (depth > 0.05f && depth < 12.f)
 				{
-					float k = causticMap[x + mapPitch] * minf(depth * 2.f, 1.f) * (1.f - depth / 12.f) * (1.f - depth / 12.f) * (1.f - light.night);
+					float k = causticMap[x + mapPitch] * clampf((depth - 0.3f) * 1.5f, 0.f, 1.f) * (1.f - depth / 12.f) * (1.f - depth / 12.f) * (1.f - light.night);
 					argb = lerpargb(argb, (argb_t){.r = 255, .g = 250, .b = 225, .a = 255}, clampf(k * 0.3f * minf(depth * 0.7f, 1.f), 0.f, 0.45f));
 				}
 
@@ -966,8 +963,8 @@ static void generateColorMap()
 			if (map.foamLevel[x + mapPitch] > 0)
 			{
 				// break foam up with a fixed per-tile pattern so it reads as bubbles/streaks, not flat paint
-				uint32_t hsh = (uint32_t)(x * 374761393u + y * 668265263u); hsh = (hsh ^ (hsh >> 13)) * 1274126177u;
-				float lace = 0.55f + 0.9f * ((hsh >> 8) & 255) / 255.f;
+				// smooth noise, not per-tile random: per-tile values made foam look pixelated
+				float lace = 0.75f + 0.7f * stb_perlin_noise3(x * 0.35f, y * 0.35f, 0.7f, 0, 0, 0);
 				float fv = clampf(map.foamLevel[x + mapPitch] / 8.f * lace, 0.f, 0.92f);
 				argb = lerpargb(argb, pallete.foam, fv * fv * (3.f - 2.f * fv));
 			}
@@ -1341,7 +1338,7 @@ static void simulation(float dTime)
 		for (int i = 0; i < w * h; i++){
 			float d = map.water[i].depth;
 			if (d <= 0.f || d > 1.f) continue;
-			float f = 1.f / (1.f + dt * 0.25f / (d + 0.03f));
+			float f = 1.f / (1.f + dt * 0.06f / (d + 0.03f)); // gentle: stronger drag left thin sheets stuck on slopes
 			map.water[i].right *= f; map.water[i].left *= f; map.water[i].up *= f; map.water[i].down *= f;
 		}
 	}
