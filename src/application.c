@@ -930,7 +930,7 @@ static void generateColorMap()
 
 				// Darken in proportion to wetness, wet sand is also a little more saturated
 				float wet = map.wetMap[x + mapPitch] / 255.f;
-				argb = lerpargb(argb, pallete.black, 0.18f * wet);
+				argb = lerpargb(argb, pallete.black, 0.26f * wet);
 			}
 
 			//Add foam
@@ -1461,8 +1461,28 @@ static void simulation(float dTime)
 #ifdef SPEED_STATS
             if (map.present[x + y * w].water) { float sp = sqrtf(map.waterVel[x+y*w].x*map.waterVel[x+y*w].x + map.waterVel[x+y*w].y*map.waterVel[x+y*w].y); vmax = maxf(vmax, sp); vsum += sp; vn++; }
 #endif
-            if (map.present[x + y * w].water) map.wetMap[x + y * w] = 255;
-            else if (map.wetMap[x + y * w] && dryTick) map.wetMap[x + y * w]--; // dries in ~35 s
+            if (map.present[x + y * w].water){
+                map.wetMap[x + y * w] = 255;
+                // impact: water that is stopped suddenly (by other water, a bank or a wall) bursts into foam and spray
+                static float prevSpeed[MAPW * MAPH];
+                int i = x + y * w;
+                float sp = sqrtf(map.waterVel[i].x * map.waterVel[i].x + map.waterVel[i].y * map.waterVel[i].y);
+                float hit = (prevSpeed[i] - sp) / dTime - 40.f; // deceleration beyond normal sloshing
+                prevSpeed[i] = sp;
+                if (hit > 0.f && map.water[i].depth > 0.05f){
+                    hit = minf(hit, 400.f);
+                    if (map.foamLevel[i] < 8.f) map.foamLevel[i] += hit * 0.004f;
+                    map.mist[i].depth += hit * 0.0012f;
+                }
+            }
+            else {
+                if (map.wetMap[x + y * w] && dryTick) map.wetMap[x + y * w]--; // dries in ~35 s
+                // capillary wicking: sand next to wet ground gets damp, giving a soft dark margin around water
+                if (dryTick && map.sand[x + y * w] > 0.f){
+                    int nw = maxi(maxi(map.wetMap[x - 1 + y * w], map.wetMap[x + 1 + y * w]), maxi(map.wetMap[x + (y - 1) * w], map.wetMap[x + (y + 1) * w])) - 45;
+                    if (nw > map.wetMap[x + y * w]) map.wetMap[x + y * w] = (uint8_t)nw;
+                }
+            }
             map.present[x + y * w].mist  = (map.mist[x + y * w].depth > 0.01f) ? 1 : 0;
             map.present[x + y * w].lava  = (map.lava[x + y * w].depth > 0.01f) ? 1 : 0;
         }
@@ -1475,6 +1495,30 @@ static void simulation(float dTime)
 #endif
     erodeAndDeposit(map.sand, map.susSed, map.stone, map.water, map.waterVel, w, h); // flowing water carries sand
     relax(map.sand, map.stone, 45.f, 9.81f, w, h, minf(dTime*program.simSpeed, 0.13f)); 
+    // Under water, waves and currents keep shuffling the bed: sand slides toward lower neighbours, faster
+    // where the water moves, so pits fill and sharp ridges round off. Mass conserving.
+    {
+        static float ds[MAPW * MAPH];
+        memset(ds, 0, sizeof(ds));
+        for (int y = 3; y < h - 3; y++){
+            for (int x = 3; x < w - 3; x++){
+                int i = x + y * w;
+                if (map.water[i].depth < 0.05f || map.sand[i] <= 0.f) continue;
+                float sp = sqrtf(map.waterVel[i].x * map.waterVel[i].x + map.waterVel[i].y * map.waterVel[i].y);
+                float k = minf((0.02f + 0.01f * sp) * dTime, 0.05f);
+                float hi = map.stone[i] + map.sand[i];
+                int nb[4] = {i + 1, i - 1, i + w, i - w};
+                for (int q = 0; q < 4; q++){
+                    int j = nb[q];
+                    float diff = hi - (map.stone[j] + map.sand[j]);
+                    if (diff <= 0.f) continue;
+                    float mv = minf(k * diff, map.sand[i] * 0.2f);
+                    ds[i] -= mv; ds[j] += mv;
+                }
+            }
+        }
+        for (int i = 0; i < w * h; i++) map.sand[i] = maxf(map.sand[i] + ds[i], 0.f);
+    }
     advect(map.susSed, map.susSed2, map.waterVel, w, h, minf(dTime*program.simSpeed, 0.13f));
 
     //Advect the foam

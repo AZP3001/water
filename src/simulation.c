@@ -175,7 +175,7 @@ void erodeAndDeposit(float* restrict subject, float* restrict suspendedSubject, 
 				float Kd = 0.03f; // sediment deposition constant
 
 				// sediment transport capacity
-				float C = Kc * sinTheta * vel;
+				float C = Kc * (sinTheta + 0.04f) * vel; // + bedload: flowing water drags sand even over a flat bed
 
 				if (C <= suspendedSubject[x + y * w]) //If suspended sediment is larger than what the medium can handle
 				{ // Drop sand
@@ -355,8 +355,9 @@ void simFluid(fluid_t* restrict fluid, float* restrict terrain, const float g, f
 	// }
 
 	// solid walls: nothing flows out across the map edge (it would leave the simulated area and vanish)
-	for (int y = 0; y < h; y++){ f[1 + y * w].left = 0.f; f[(w - 2) + y * w].right = 0.f; }
-	for (int x = 0; x < w; x++){ f[x + w].up = 0.f; f[x + (h - 2) * w].down = 0.f; }
+	// (walls sit at cell 2 / w-3: the hidden cells outside them never get water, so nothing piles up there)
+	for (int y = 0; y < h; y++){ f[1 + y * w].left = f[2 + y * w].left = 0.f; f[(w - 2) + y * w].right = f[(w - 3) + y * w].right = 0.f; }
+	for (int x = 0; x < w; x++){ f[x + w].up = f[x + 2 * w].up = 0.f; f[x + (h - 2) * w].down = f[x + (h - 3) * w].down = 0.f; }
 
 	for (int i = 0; i < w*h ; i++){
 		// make sure flow out of cell isn't greater than inflow + existing fluid
