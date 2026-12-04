@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
     <title>Sandbox</title>
     <script src="coi-serviceworker.js"></script>
   </head>
@@ -201,7 +202,7 @@
           var code = k.toUpperCase().charCodeAt(0), ev = new KeyboardEvent(down ? 'keydown' : 'keyup', { key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true });
           Object.defineProperty(ev, 'keyCode', { get: function () { return code; } });
           Object.defineProperty(ev, 'which', { get: function () { return code; } });
-          window.dispatchEvent(ev);
+          document.dispatchEvent(ev);
         }
         // seconds of key press owed per axis; rates from the original updateInput()
         var owe = { x: 0, y: 0, rot: 0, zoom: 0 }, axes = { x: ['a', 'd'], y: ['w', 's'], rot: ['q', 'e'], zoom: ['f', 'r'] }, last = performance.now();
@@ -244,7 +245,7 @@
             var g = two(), s = scale(), da = g.ang - gesture.ang;
             if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
             owe.x += (g.x - gesture.x) * s / 300; owe.y += (g.y - gesture.y) * s / (450 / Math.sqrt(3));
-            owe.zoom += Math.log(g.d / gesture.d); owe.rot += da / (64 * Math.PI / 180);
+            owe.zoom += 0.5 * Math.log(g.d / gesture.d); owe.rot += da / (64 * Math.PI / 180);
             gesture = g;
           }
         }, o);
