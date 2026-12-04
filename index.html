@@ -6,7 +6,14 @@
     <title>Sandbox</title>
     <script src="coi-serviceworker.js"></script>
   </head>
-  <body style="background: rgb(236, 240, 241)">
+  <body style="background: #121417; color: #e6e6e6">
+    <style>
+      #canvas { touch-action: none; }
+      @media (max-width: 1000px) {
+        body > div > fieldset { grid-template-columns: 1fr !important; }
+        #canvas { width: 100% !important; height: auto !important; }
+      }
+    </style>
 
     <!-- Create the canvas that the C++ code will draw into -->
 		<div style = "display: flex; justify-content: center;">
@@ -18,6 +25,7 @@
         <div style="display: grid; grid-template-rows: auto auto; gap: 10px; align-content: start;">
           <fieldset>
             <legend>Tool</legend>
+            <button id="touchMode" type="button" style="display:none">Touch: Add</button>
             <div>
               <input type="range" id="toolAmountSlider" 
                   name="toolAmountAmount" min="1" max="10" value="10" step="1"
@@ -171,6 +179,82 @@
         setTimeOfDay_cwrap = Module.cwrap('setTimeOfDay', null, ['number']);
     </script>
 
+    <script type='text/javascript'>
+      // Touch layer: 1 finger = mouse paint (Add/Remove toggle picks left/right button),
+      // 2 fingers = move/pinch-zoom/twist-rotate via timed presses of the game's camera keys (WASD, R/F, Q/E).
+      (function () {
+        var canvas = document.getElementById('canvas'), button = 0;
+        var modeBtn = document.getElementById('touchMode');
+        if ('ontouchstart' in window) modeBtn.style.display = '';
+        modeBtn.onclick = function () { button = button ? 0 : 2; this.textContent = button ? 'Touch: Remove' : 'Touch: Add'; };
+
+        var held = {};
+        function key(k, down) {
+          if (!!held[k] === down) return; held[k] = down;
+          var code = k.toUpperCase().charCodeAt(0), ev = new KeyboardEvent(down ? 'keydown' : 'keyup', { key: k, code: 'Key' + k.toUpperCase(), bubbles: true, cancelable: true });
+          Object.defineProperty(ev, 'keyCode', { get: function () { return code; } });
+          Object.defineProperty(ev, 'which', { get: function () { return code; } });
+          window.dispatchEvent(ev);
+        }
+        // seconds of key press owed per axis; rates from the original updateInput()
+        var owe = { x: 0, y: 0, rot: 0, zoom: 0 }, axes = { x: ['a', 'd'], y: ['w', 's'], rot: ['q', 'e'], zoom: ['f', 'r'] }, last = performance.now();
+        (function tick(now) {
+          var dt = Math.min((now - last) / 1000, 0.1); last = now;
+          for (var a in owe) {
+            var p = owe[a], ks = axes[a];
+            if (Math.abs(p) > 0.004) { key(ks[p > 0 ? 0 : 1], true); key(ks[p > 0 ? 1 : 0], false); owe[a] = p > 0 ? Math.max(0, p - dt) : Math.min(0, p + dt); }
+            else { key(ks[0], false); key(ks[1], false); owe[a] = 0; }
+          }
+          requestAnimationFrame(tick);
+        })(last);
+
+        var touches = {}, painting = null, gesture = null;
+        function scale() { return canvas.width / canvas.getBoundingClientRect().width; }
+        function mouse(type, t) {
+          canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY,
+            screenX: t.screenX, screenY: t.screenY, button: button, buttons: type === 'mouseup' ? 0 : (button ? 2 : 1) }));
+        }
+        function two() {
+          var ids = Object.keys(touches), a = touches[ids[0]], b = touches[ids[1]];
+          return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1), ang: Math.atan2(b.y - a.y, b.x - a.x) };
+        }
+        var o = { capture: true, passive: false };
+        canvas.addEventListener('touchstart', function (e) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          for (var i = 0; i < e.changedTouches.length; i++) { var t = e.changedTouches[i]; touches[t.identifier] = { x: t.clientX, y: t.clientY }; }
+          var n = Object.keys(touches).length;
+          if (n === 2) { if (painting) { mouse('mouseup', painting); painting = null; } gesture = two(); }
+          else if (n === 1) { painting = e.changedTouches[0]; mouse('mousemove', painting); mouse('mousedown', painting); }
+        }, o);
+        canvas.addEventListener('touchmove', function (e) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          for (var i = 0; i < e.changedTouches.length; i++) {
+            var t = e.changedTouches[i], p = touches[t.identifier]; if (!p) continue;
+            p.x = t.clientX; p.y = t.clientY;
+            if (painting && painting.identifier === t.identifier) { painting = t; mouse('mousemove', t); }
+          }
+          if (Object.keys(touches).length === 2 && gesture) {
+            var g = two(), s = scale(), da = g.ang - gesture.ang;
+            if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+            owe.x += (g.x - gesture.x) * s / 300; owe.y += (g.y - gesture.y) * s / (450 / Math.sqrt(3));
+            owe.zoom += Math.log(g.d / gesture.d); owe.rot += da / (64 * Math.PI / 180);
+            gesture = g;
+          }
+        }, o);
+        function end(e) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          for (var i = 0; i < e.changedTouches.length; i++) {
+            var t = e.changedTouches[i];
+            if (painting && painting.identifier === t.identifier) { mouse('mouseup', t); painting = null; }
+            delete touches[t.identifier];
+          }
+          if (Object.keys(touches).length < 2) gesture = null;
+        }
+        canvas.addEventListener('touchend', end, o);
+        canvas.addEventListener('touchcancel', end, o);
+        document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+      })();
+    </script>
 </body>
 </html>
 
