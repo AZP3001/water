@@ -602,7 +602,7 @@ static void updateSun()
 {
 	float dayAngle = (timeOfDay - 6.f) / 12.f * (float)M_PI; // 0 sunrise, PI/2 noon, PI sunset
 	float s = sinf(dayAngle);                                 // >0 day, <0 night
-	float elev = s * DEG2RAD(62.f);
+	float elev = s * DEG2RAD(48.f); // lower sun: longer shadows, like Stable
 	float az = DEG2RAD(-30.f) + dayAngle;
 	float e = elev, a = az;
 	if (elev < 0.f) { e = -elev * 0.9f; a = az + (float)M_PI; } // moon on the opposite side
@@ -881,7 +881,7 @@ static void generateColorMap()
 				float wd = map.water[x + mapPitch].depth;
 				// wet sand under shallow water
 				argb = lerpargb(argb, pallete.black, 0.22f * minf(wd * 4.f, 1.f));
-				argb = lerpargb(argb, pallete.water, 0.85f * (1.f - expf(-wd * 0.14f))); // clear: the bed stays visible
+				argb = lerpargb(argb, pallete.water, 0.9f * (1.f - expf(-wd * 0.22f))); // clear: the bed stays visible
 				argb = lerpargb(argb, pallete.waterDark, 1.f - expf(-wd * 0.022f));
 
 
@@ -1099,8 +1099,8 @@ static void generateColorMap()
 				n = (v3){-hx * il, -hy * il, il};
 			}
 			float ndl = maxf(n.x * light.dir.x + n.y * light.dir.y + n.z * light.dir.z, 0.f);
-			float sky = aoMap[i] * (0.62f + 0.25f * n.z);
-			float sun = ndl * sunVis[i] * 0.92f;
+			float sky = aoMap[i] * (0.42f + 0.22f * n.z); // lower fill light: deeper shadows, terrain reads in 3D
+			float sun = ndl * sunVis[i] * 1.0f;
 			// map border tiles are stretched into the side walls: light them flat so walls don't streak
 			if (x == 0 || y == 0 || x == map.w - 1 || y == map.h - 1) { sky = 0.62f; sun = 0.30f; }
 			float glow = lavaGlow[i] * (0.35f + 0.9f * light.night);
@@ -1109,6 +1109,11 @@ static void generateColorMap()
 			float lb = light.ambient.z * sky + light.sunColor.z * sun + light.glowColor.z * glow;
 
 			float r = map.argbBuffer[i].r * lr, g = map.argbBuffer[i].g * lg, b = map.argbBuffer[i].b * lb;
+			{ // richer colour: push away from grey
+				float l = 0.3f * r + 0.59f * g + 0.11f * b;
+				r = l + (r - l) * 1.1f; g = l + (g - l) * 1.1f; b = l + (b - l) * 1.1f;
+				r = maxf(r, 0.f); g = maxf(g, 0.f); b = maxf(b, 0.f);
+			}
 
 			// Water: sky reflection at grazing angles and a sun/moon glint
 			if (map.present[i].water && !mist){

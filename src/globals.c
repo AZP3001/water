@@ -11,13 +11,13 @@ Pallete pallete = {
 	.green        = rgb(0, 255, 0),
 	.blue         = rgb(0, 0, 255),
 	.yellow       = rgb(255, 255, 0),
-    .stone        = rgb(92, 82, 76),
+    .stone        = rgb(74, 60, 52),
     .waterDark    = rgb(64, 96, 99),
-    .water        = rgb(76, 138, 133),
+    .water        = rgb(84, 148, 165),
     .waterLight   = rgb(147, 189, 168),
     .foam         = rgb(210, 210, 210),
     .mist         = rgb(207, 209, 212),
-    .sand         = rgb(186, 165, 136),
+    .sand         = rgb(204, 178, 136),
     .lava         = rgb(254, 62, 10),
 	.lavaBright   = rgb(254, 162, 3)
 };
