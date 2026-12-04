@@ -102,6 +102,28 @@ vec4 getSkyColor(float y) {
     return vec4(mix(skyBottom, skyTop, clamp(y, 0.0, 1.0)), 1.0);
 }
 
+// Bilinear height so the surface is smooth between tiles
+float heightAt(vec2 p)
+{
+    vec2 q = p - 0.5;
+    vec2 f = fract(q);
+    ivec2 i0 = ivec2(floor(q));
+    ivec2 mx = ivec2(mapWidth - 1, mapHeight - 1);
+    float h00 = texelFetch(heightMap, clamp(i0, ivec2(0), mx), 0).r;
+    float h10 = texelFetch(heightMap, clamp(i0 + ivec2(1, 0), ivec2(0), mx), 0).r;
+    float h01 = texelFetch(heightMap, clamp(i0 + ivec2(0, 1), ivec2(0), mx), 0).r;
+    float h11 = texelFetch(heightMap, clamp(i0 + ivec2(1, 1), ivec2(0), mx), 0).r;
+    return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+}
+
+// Is the point p (world) drawn at or above screen row y?
+bool hitAt(vec2 p, float y)
+{
+    if(p.x <= 0.0 || p.y <= 0.0 || p.x >= float(mapWidth) || p.y >= float(mapHeight)) return false;
+    float h = heightAt(p) / (cameraZoom * sqrt(2.0));
+    return world2screen(p).y - h < y;
+}
+
 /**
  * Main shader entry point
  * Performs parallax mapping to render the heightmap with depth
@@ -148,34 +170,35 @@ void main()
         return;
     }
 
+    // March toward the camera; the last sample under the surface is the visible one.
+    float lastHit = -1.0;
     for(int i = 0; i < 200; i++){
         vec2 newCoord = currentCoord - (upVec * float(i));
-
-        vec2 newCoordNorm;
-        newCoordNorm.x = newCoord.x / float(mapWidth);
-        newCoordNorm.y = newCoord.y / float(mapHeight);
+        vec2 newCoordNorm = newCoord / vec2(float(mapWidth), float(mapHeight));
 
         // If new coordinates are below map then we can stop sampling because there is nothing left to sample
-        if( ((upVec.x > 0.0) && (newCoordNorm.x < 0.0)) || 
-            ((upVec.x < 0.0) && (newCoordNorm.x > 1.0)) || 
-            ((upVec.y > 0.0) && (newCoordNorm.y < 0.0)) || 
+        if( ((upVec.x > 0.0) && (newCoordNorm.x < 0.0)) ||
+            ((upVec.x < 0.0) && (newCoordNorm.x > 1.0)) ||
+            ((upVec.y > 0.0) && (newCoordNorm.y < 0.0)) ||
             ((upVec.y < 0.0) && (newCoordNorm.y > 1.0)) ){
-            // resultColor = vec4(0.0, 1.0, 0.0, 1.0); // Debug: Output green color for out-of-bounds
             break;
         }
-
-        if( ((newCoordNorm.x > 0.0)) && 
-            ((newCoordNorm.x < 1.0)) && 
-            ((newCoordNorm.y > 0.0)) && 
-            ((newCoordNorm.y < 1.0)) ){
-
-            height = texelFetch(heightMap, ivec2(newCoord), 0).r / (cameraZoom * sqrt(2.0));
-            vec2 newScreen = world2screen(newCoord);
-            if(newScreen.y - height < screenCoord.y){
-                resultColor = texelFetch(colorMap, ivec2(newCoord), 0);
-                outsideMap = false;
-            }
+        if(hitAt(newCoord, screenCoord.y)){
+            lastHit = float(i);
         }
+    }
+
+    if(lastHit >= 0.0){
+        // Refine between the last hit and the next sample so slopes and edges are smooth, not stair-stepped
+        float lo = lastHit, hi = lastHit + 1.0;
+        for(int k = 0; k < 7; k++){
+            float mid = 0.5 * (lo + hi);
+            if(hitAt(currentCoord - upVec * mid, screenCoord.y)) lo = mid; else hi = mid;
+        }
+        vec2 p = currentCoord - upVec * lo;
+        vec2 inside = clamp(p, vec2(0.5), vec2(float(mapWidth), float(mapHeight)) - 0.5);
+        resultColor = texture(colorMap, inside / vec2(float(mapWidth), float(mapHeight))); // bilinear colour
+        outsideMap = false;
     }
 
     if(outsideMap == true){

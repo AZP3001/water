@@ -188,7 +188,7 @@ void erodeAndDeposit(float* restrict subject, float* restrict suspendedSubject, 
 							localMax = maxf(localMax, terrain[(x + j) + (y + i) * w] + subject[(x + j) + (y + i) * w]);
 						}
 					}
-					if (localMax - terrain[x + y * w] + subject[x + y * w] < 0.001f){
+					if (localMax - (terrain[x + y * w] + subject[x + y * w]) < 0.001f){ // don't drop on a local peak
 						continue;
 					}
 					float dropped = Kd * (suspendedSubject[x + y * w] - C);

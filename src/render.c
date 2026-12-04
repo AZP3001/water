@@ -169,6 +169,39 @@ static void renderColumn(RenderMapBuffer* renderMapBuffer, int x, int yBot, int 
 
     int ybuffer = minf(yBot, window.drawSize.h); // Limit lowest drawing point (ybuffer start value) to edge of screen
 
+    // Zoomed in (a tile covers several pixels): step every pixel and blend height and colour between
+    // tiles, so slopes and edges are smooth instead of blocky.
+    if (camZoom < 0.6f)
+    {
+        const float* H = renderMapBuffer->height;
+        const argb_t* C = renderMapBuffer->argb;
+        for (int y = yBot; y > yTop; y--, xwt += dDxw, ywt += dDyw)
+        {
+            float fx = clampf(xwt - 0.5f, 0.f, mapW - 1.001f), fy = clampf(ywt - 0.5f, 0.f, mapH - 1.001f);
+            int ix = (int)fx, iy = (int)fy;
+            float tx = fx - ix, ty = fy - iy;
+            int i00 = ix + iy * mapW, i10 = i00 + (ix < mapW - 1), i01 = i00 + (iy < mapH - 1) * mapW, i11 = i01 + (ix < mapW - 1);
+            float h = (H[i00] * (1.f - tx) + H[i10] * tx) * (1.f - ty) + (H[i01] * (1.f - tx) + H[i11] * tx) * ty;
+            int ys = y - (int)(h * camZoomDivBySqrt2);
+            if (ys < 0) ys = 0;
+            if (ys < ybuffer)
+            {
+                float w00 = (1.f - tx) * (1.f - ty), w10 = tx * (1.f - ty), w01 = (1.f - tx) * ty, w11 = tx * ty;
+                argb_t argb;
+                argb.r = (uint8_t)(C[i00].r * w00 + C[i10].r * w10 + C[i01].r * w01 + C[i11].r * w11);
+                argb.g = (uint8_t)(C[i00].g * w00 + C[i10].g * w10 + C[i01].g * w01 + C[i11].g * w11);
+                argb.b = (uint8_t)(C[i00].b * w00 + C[i10].b * w10 + C[i01].b * w01 + C[i11].b * w11);
+                argb.a = 255;
+                for (int Y = ybuffer - 1; Y >= ys; Y--)
+                {
+                    frameBuffer[window.drawSize.h - 1 - Y + (x)*window.drawSize.h] = argb;
+                }
+                ybuffer = ys;
+            }
+        }
+        return;
+    }
+
     // start drawing column
     for (int y = yBot; y > yTop; y -= dPixels)
     {
@@ -476,8 +509,8 @@ void render(Layer layer, RenderMapBuffer* renderMapBuffer)
             glGenTextures(1, &colorTexture);
             glBindTexture(GL_TEXTURE_2D, colorTexture);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, mapW, mapH, 0, GL_RGBA, GL_UNSIGNED_BYTE, colorData);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); // smooth colours between tiles
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             

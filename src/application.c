@@ -684,13 +684,14 @@ argb_t getTileColorMist(Map* mapPtr, int x, int y, int ys, vec2f_t upVec)
 		{
 
 			// The ray can enter and leave masses of mist while traveling to the ground, we add mistDepth whenever the ray travel through mist
-			if( mapPtr->stone[x+y*mapW] + mapPtr->sand[x+y*mapW] + mapPtr->water[x+y*mapW].depth + mapPtr->lava[x+y*mapW].depth + mapPtr->mist[X+Y*mapW].depth > rayHeight )
+			float groundH = mapPtr->stone[X+Y*mapW] + mapPtr->sand[X+Y*mapW] + mapPtr->water[X+Y*mapW].depth + mapPtr->lava[X+Y*mapW].depth;
+			if( groundH + mapPtr->mist[X+Y*mapW].depth > rayHeight )
 			{
 				mistDepth += stepSize;
 			}
 
 			// Detect ray collision with ground
-            if( mapPtr->stone[x+y*mapW] + mapPtr->sand[x+y*mapW] + mapPtr->water[x+y*mapW].depth + mapPtr->lava[x+y*mapW].depth > rayHeight )
+            if( groundH > rayHeight ) // sample the ground where the ray is, not where it started
 			{
 
                 argb = lerpargb(mapPtr->argb[X+Y*mapW], mapPtr->argbBlured[X+Y*mapW], clampf(mistDepth/20.f, 0.1f, 1.f));
@@ -716,8 +717,13 @@ argb_t getTileColorMist(Map* mapPtr, int x, int y, int ys, vec2f_t upVec)
 
     }
 
-	// Apply mist color based on depth
-    argb = lerpargb(argb, pallete.mist, clampf(mistDepth/50.f, 0.1f, 1.f));
+	// Mist opacity grows with how much mist the ray crossed; drifting noise makes it billow instead of a flat sheet
+	float t = (float)fmod(getWindowTime(), 10000.0);
+	float n = stb_perlin_noise3(x * 0.06f, y * 0.06f, t * 0.12f, 0, 0, 0) * 0.6f
+	        + stb_perlin_noise3(x * 0.15f + 31.f, y * 0.15f, t * 0.25f, 0, 0, 0) * 0.3f;
+	float thick = mistDepth * 0.035f + mapPtr->mist[x+y*mapW].depth * 0.10f;
+	float alpha = clampf((1.f - expf(-thick)) * (0.9f + n), 0.05f, 0.93f);
+    argb = lerpargb(argb, pallete.mist, alpha);
 
     return argb;
     
@@ -800,15 +806,19 @@ static void generateColorMap()
 				float slopX = (map.height[(x + 1) + (y) * map.w] - map.height[(x - 1) + (y) * map.w]); 
 				float slopY = (map.height[(x) + (y + 1) * map.w] - map.height[(x) + (y - 1) * map.w]);
 
-				argb = lerpargb(argb, pallete.water, minf(map.water[x + mapPitch].depth*0.1f, 1.f));
-				argb = lerpargb(argb, pallete.waterDark, minf(map.water[x + mapPitch].depth*0.05f, 1.f));
+				float wd = map.water[x + mapPitch].depth;
+				// wet sand under shallow water
+				argb = lerpargb(argb, pallete.black, 0.22f * minf(wd * 4.f, 1.f));
+				argb = lerpargb(argb, pallete.water, 1.f - expf(-wd * 0.30f));
+				argb = lerpargb(argb, pallete.waterDark, 1.f - expf(-wd * 0.045f));
 
 
 				if (map.susSed[x + y * map.w] > 0)
 				{
-					argb.r = lerp(argb.r, pallete.sand.r, minf(map.susSed[x + mapPitch], 0.75f));
-					argb.g = lerp(argb.g, pallete.sand.g, minf(map.susSed[x + mapPitch], 0.75f));
-					argb.b = lerp(argb.b, pallete.sand.b, minf(map.susSed[x + mapPitch], 0.75f));
+					float mud = minf(map.susSed[x + mapPitch] * 0.5f, 0.35f); // muddy water, subtle
+					argb.r = lerp(argb.r, pallete.sand.r, mud);
+					argb.g = lerp(argb.g, pallete.sand.g, mud);
+					argb.b = lerp(argb.b, pallete.sand.b, mud);
 				}
 				
 				// Highlight according to slope
@@ -817,7 +827,7 @@ static void generateColorMap()
 				
 				float glare = ((slopeVecNorm.x - upVec.x)*(slopeVecNorm.x - upVec.x)+(slopeVecNorm.y - upVec.y)*(slopeVecNorm.y - upVec.y)) * ((x-3) && (y-3) && (x-map.w+3) && (y-map.h+3)); //The thing at the end with makes it so if the x or y position is on the border then slopX and Y gets multiplied by 0 otherwise by 1
 				// if(glare != glare) printf("heh\n");
-				glare = minf(glare*0.05f, 1.f);
+				glare = minf(glare*0.025f, 0.5f);
 
 				argb = lerpargb(argb, pallete.white, glare);
 
@@ -825,10 +835,13 @@ static void generateColorMap()
 				float depth = map.water[x + mapPitch].depth;
 				if (depth > 0.05f && depth < 12.f)
 				{
-					float t = (float)causticTime;
-					float c = sinf(x * 0.55f + t * 0.7f) * sinf(y * 0.47f - t * 0.6f) + sinf((x - y) * 0.31f + t * 0.45f) * 0.6f;
-					float k = clampf((c - 0.9f) * 0.5f, 0.f, 1.f) * minf(depth * 2.f, 1.f) * (1.f - depth / 12.f);
-					argb = lerpargb(argb, pallete.waterLight, k * 0.35f);
+					float t = (float)fmod(causticTime, 10000.0);
+					// ridged noise: thin bright wandering lines like light focused by surface ripples
+					float c = 1.f - fabsf(stb_perlin_noise3(x * 0.16f, y * 0.16f, t * 0.35f, 0, 0, 0));
+					float c2 = 1.f - fabsf(stb_perlin_noise3(x * 0.16f + 17.f, y * 0.16f, t * 0.35f + 5.f, 0, 0, 0));
+					float v = powf(c * c2, 7.f);
+					float k = v * minf(depth * 2.f, 1.f) * (1.f - depth / 12.f) * (1.f - light.night);
+					argb = lerpargb(argb, pallete.waterLight, clampf(k * 0.55f, 0.f, 0.5f));
 				}
 
 				// I want to give a look where the water normal vector is facing the camera is lighter, unfortunately this shallow water on slopes to be light as well so I removed it until I have a better solution.
@@ -852,16 +865,21 @@ static void generateColorMap()
 				// if(glare != glare) printf("heh\n");
 				glare = minf(glare*0.05f, 1.f);
 
-				argb = lerpargb(argb, pallete.white, glare);
+				argb = lerpargb(argb, pallete.white, glare * map.wetMap[x + mapPitch] / 255.f);
 
-				// Darken a bit
-				argb = lerpargb(argb, pallete.black, 0.2f);
+				// Darken in proportion to wetness, wet sand is also a little more saturated
+				float wet = map.wetMap[x + mapPitch] / 255.f;
+				argb = lerpargb(argb, pallete.black, 0.18f * wet);
 			}
 
 			//Add foam
 			if (map.foamLevel[x + mapPitch] > 0)
 			{
-				argb = lerpargb(argb, pallete.foam, minf(sqrtf(map.foamLevel[x + mapPitch]) / 5.f, 0.85f));
+				// break foam up with a fixed per-tile pattern so it reads as bubbles/streaks, not flat paint
+				uint32_t hsh = (uint32_t)(x * 374761393u + y * 668265263u); hsh = (hsh ^ (hsh >> 13)) * 1274126177u;
+				float lace = 0.55f + 0.9f * ((hsh >> 8) & 255) / 255.f;
+				float fv = clampf(map.foamLevel[x + mapPitch] / 8.f * lace, 0.f, 0.92f);
+				argb = lerpargb(argb, pallete.foam, fv * fv * (3.f - 2.f * fv));
 			}
 
 
@@ -987,6 +1005,12 @@ static void generateColorMap()
 			if (!mist){
 				float hx = (surf[xr + mapPitch] - surf[xl + mapPitch]) * 0.5f;
 				float hy = (surf[x + yd * map.w] - surf[x + yu * map.w]) * 0.5f;
+				if (map.present[i].water){
+					// wider stencil on water: smooth swells instead of grid-sized ripples
+					int xl2 = maxi(x - 2, 0), xr2 = mini(x + 2, map.w - 1), yu2 = maxi(y - 2, 0), yd2 = mini(y + 2, map.h - 1);
+					hx = 0.5f * hx + 0.5f * (surf[xr2 + mapPitch] - surf[xl2 + mapPitch]) * 0.25f;
+					hy = 0.5f * hy + 0.5f * (surf[x + yd2 * map.w] - surf[x + yu2 * map.w]) * 0.25f;
+				}
 				float il = 1.f / sqrtf(hx * hx + hy * hy + 1.f);
 				n = (v3){-hx * il, -hy * il, il};
 			}
@@ -1065,8 +1089,19 @@ static void simulation(float dTime)
             float velDiff = map.waterVel[x+y*w].x*2 - map.waterVel[(x-1)+(y)*w].x - map.waterVel[(x+1)+(y)*w].x + map.waterVel[x+y*w].y*2 - map.waterVel[x+(y-1)*w].y - map.waterVel[x+(y+1)*w].y;
             float deltaV = (map.water[(x-1)+(y)*MAPW].right + map.water[(x)+(y+1)*MAPW].down + map.water[(x+1)+(y)*MAPW].left + map.water[(x)+(y-1)*MAPW].up - (map.water[(x)+(y)*MAPW].right + map.water[(x)+(y)*MAPW].down + map.water[(x)+(y)*MAPW].left + map.water[(x)+(y)*MAPW].up));
 
-            if(deltaV > 10.f){
-                map.foamLevel[x+y*w] += fabsf(velDiff) * 0.06f * dTime;
+            float wdep = map.water[x+y*w].depth;
+            float vx = map.waterVel[x+y*w].x, vy = map.waterVel[x+y*w].y;
+            float speed = sqrtf(vx*vx + vy*vy);
+            if (wdep > 0.02f) {
+                // fast shallow water breaks (rapids, wave fronts on a beach), converging/churning water foams
+                float breaking = maxf(speed - 6.f, 0.f) * minf(2.f / (wdep + 0.5f), 1.5f);
+                float churn = maxf(fabsf(velDiff) - 8.f, 0.f) * 0.15f;
+                map.foamLevel[x+y*w] += (breaking + churn) * 0.9f * dTime;
+                map.foamLevel[x+y*w] -= map.foamLevel[x+y*w] * 0.35f * dTime;  // bubbles pop
+            } else {
+                map.foamLevel[x+y*w] -= map.foamLevel[x+y*w] * 3.f * dTime;    // no water: foam drains away
+            }
+            if(0){
 				// foamSpawnerHead++;
 				// if(foamSpawnerHead > FOAMSPAWNER_MAX) foamSpawnerHead = 0;
 				// foamSpawner[foamSpawnerHead].pos.x = x;
@@ -1176,7 +1211,36 @@ static void simulation(float dTime)
 
 	}
 
-	simFluid(map.water, map.height, 9.81f, 0.f, map.tileWidth, w, h, 0.98f, minf(dTime*program.simSpeed, 0.13f));
+	// Two half steps with less damping: waves travel further and pass through each other, and the smaller
+	// step keeps deep water stable (the single big step needed heavy friction to avoid spikes)
+	for (int k = 0; k < 2; k++)
+		simFluid(map.water, map.height, 9.81f, 0.f, map.tileWidth, w, h, 0.995f, 0.5f * minf(dTime*program.simSpeed, 0.13f));
+
+	// Damp grid-sized ripples (a known artifact of this fluid model) by exchanging a little water
+	// between wet neighbours toward a level surface. Mass is conserved; long waves are barely touched.
+	{
+		static float dd[MAPW * MAPH];
+		memset(dd, 0, sizeof(dd));
+		const float k = 0.06f;
+		for (int y = 2; y < h - 2; y++){
+			for (int x = 2; x < w - 2; x++){
+				int i = x + y * w;
+				float di = map.water[i].depth;
+				if (di < 0.05f) continue;
+				float si = map.height[i] + di;
+				int nb[2] = {i + 1, i + w};
+				for (int q = 0; q < 2; q++){
+					int j = nb[q];
+					float dj = map.water[j].depth;
+					if (dj < 0.05f) continue;
+					float ex = k * (si - (map.height[j] + dj)) * 0.5f;
+					ex = clampf(ex, -0.2f * dj, 0.2f * di);
+					dd[i] -= ex; dd[j] += ex;
+				}
+			}
+		}
+		for (int i = 0; i < w * h; i++) map.water[i].depth = maxf(map.water[i].depth + dd[i], 0.f);
+	}
 
 
 	// memcpy(map.water.depth, map.waterSWE.depth, sizeof(float)*map.w*map.h);
@@ -1250,6 +1314,11 @@ static void simulation(float dTime)
 		map.mist[x + (h - 4) * w].up = 0.f;
 	}
 
+    static int wetCounter = 0;
+    int dryTick = (++wetCounter & 7) == 0;
+#ifdef SPEED_STATS
+    float vmax = 0.f, vsum = 0.f; int vn = 0;
+#endif
     for(int y=1;y<h-1;y++){
         for(int x=1;x<w-1;x++){
             // calculate velocity
@@ -1260,6 +1329,11 @@ static void simulation(float dTime)
             map.lavaVel[x + y * w].y = (map.lava[(x) + (y - 1)*w].down - map.lava[(x) + (y)*w].up + map.lava[(x) + (y)*w].down - map.lava[(x) + (y + 1)*w].up) / (32.f);       // Y
 
             map.present[x + y * w].water = (map.water[x + y * w].depth > 0.01f) ? 1 : 0;
+#ifdef SPEED_STATS
+            if (map.present[x + y * w].water) { float sp = sqrtf(map.waterVel[x+y*w].x*map.waterVel[x+y*w].x + map.waterVel[x+y*w].y*map.waterVel[x+y*w].y); vmax = maxf(vmax, sp); vsum += sp; vn++; }
+#endif
+            if (map.present[x + y * w].water) map.wetMap[x + y * w] = 255;
+            else if (map.wetMap[x + y * w] && dryTick) map.wetMap[x + y * w]--; // dries in ~35 s
             map.present[x + y * w].mist  = (map.mist[x + y * w].depth > 0.01f) ? 1 : 0;
             map.present[x + y * w].lava  = (map.lava[x + y * w].depth > 0.01f) ? 1 : 0;
         }
@@ -1267,7 +1341,10 @@ static void simulation(float dTime)
 
 
     
-    // PROFILE(erodeAndDeposit(map.sand, map.susSed, map.stone, map.water, map.waterVel, w, h);)
+#ifdef SPEED_STATS
+    static int statC = 0; if ((++statC % 60) == 0 && vn) printf("water tiles %d speed avg %.2f max %.2f foam@max\n", vn, vsum / vn, vmax);
+#endif
+    erodeAndDeposit(map.sand, map.susSed, map.stone, map.water, map.waterVel, w, h); // flowing water carries sand
     relax(map.sand, map.stone, 45.f, 9.81f, w, h, minf(dTime*program.simSpeed, 0.13f)); 
     advect(map.susSed, map.susSed2, map.waterVel, w, h, minf(dTime*program.simSpeed, 0.13f));
 
