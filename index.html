@@ -9,9 +9,16 @@
   <body style="background: #121417; color: #e6e6e6">
     <style>
       #canvas { touch-action: none; }
-      @media (max-width: 1000px) {
-        body > div > fieldset { grid-template-columns: 1fr !important; }
-        #canvas { width: 100% !important; height: auto !important; }
+      @media (max-width: 1000px), (pointer: coarse) {
+        body { margin: 4px; }
+        body > div > fieldset { grid-template-columns: 1fr !important; justify-items: center; }
+        /* leave room below the game for the controls */
+        #canvas { width: min(calc(100vw - 40px), 58vh) !important; height: auto !important; }
+      }
+      @media ((max-width: 1000px) or (pointer: coarse)) and (orientation: landscape) {
+        /* landscape: controls beside the game, game fits the screen height */
+        body > div > fieldset { grid-template-columns: auto auto !important; justify-items: start; }
+        #canvas { width: min(calc(100vh - 40px), 62vw) !important; }
       }
     </style>
 
