@@ -443,7 +443,7 @@ function frame(now) {
     // one step per frame like the original, so water moves at the original's calm pace
     step(m, Math.min(dt * settings.simSpeed, 0.13), dt);
     if ($('spring').checked) { // the original's spring that slowly fills the map with water
-      const sc = m.w / 256, x0 = Math.round(100 * sc), y0 = m.h - Math.round(25 * sc), a = 0.5 * 60 * dt * sc * sc;
+      const sc = m.w / 256, x0 = Math.round(100 * sc), y0 = m.h - Math.round(25 * sc), a = 0.5 * 30 * dt * sc * sc; // 0.5 per frame at the original's ~30 fps
       for (let y = y0; y < y0 + 5; y++) for (let x = x0; x < x0 + 5; x++) m.water.d[x + y * m.w] += a;
     }
   }

@@ -209,7 +209,7 @@ function erodeAndDeposit(m) {
   }
 }
 
-export const settings = { simSpeed: 10, paused: false };
+export const settings = { simSpeed: 4, paused: false };
 
 // One simulation step. dt: fluid time step, dtReal: wall-clock seconds this step stands for.
 export function step(m, dt, dtReal) {
