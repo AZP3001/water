@@ -714,9 +714,15 @@ static void generateShadowMap()
 		int i = x + y * w;
 		float d = map.water[i].depth;
 		if (d <= 0.05f || d >= 12.f) { causticMap[i] = 0.f; continue; }
+		// network of thin lines from two drifting ridged layers at different scales
 		float c = 1.f - fabsf(stb_perlin_noise3(x * 0.16f, y * 0.16f, ct, 0, 0, 0));
-		float c2 = 1.f - fabsf(stb_perlin_noise3(x * 0.16f + 17.f, y * 0.16f, ct + 5.f, 0, 0, 0));
-		causticMap[i] = powf(c * c2, 7.f);
+		float c2 = 1.f - fabsf(stb_perlin_noise3(x * 0.23f + 17.f, y * 0.23f, ct * 1.3f + 5.f, 0, 0, 0));
+		float net = powf(c, 9.f) * 0.7f + powf(c2, 12.f) * 0.5f + powf(c * c2, 6.f);
+		// real focusing: a wave crest acts like a lens (surface curving down around it focuses sunlight)
+		float sC = map.height[i] + d, curv = 0.f;
+		if (x > 1 && y > 1 && x < w - 2 && y < h - 2 && map.water[i-1].depth > 0.05f && map.water[i+1].depth > 0.05f && map.water[i-w].depth > 0.05f && map.water[i+w].depth > 0.05f)
+			curv = 4.f * sC - (map.height[i-1] + map.water[i-1].depth + map.height[i+1] + map.water[i+1].depth + map.height[i-w] + map.water[i-w].depth + map.height[i+w] + map.water[i+w].depth);
+		causticMap[i] = (net + clampf(curv * 3.f, 0.f, 1.2f)) * sunVis[i];
 	}
 
 	// Lava glow: blurred lava presence, two passes for a smooth falloff
@@ -875,8 +881,8 @@ static void generateColorMap()
 				float wd = map.water[x + mapPitch].depth;
 				// wet sand under shallow water
 				argb = lerpargb(argb, pallete.black, 0.22f * minf(wd * 4.f, 1.f));
-				argb = lerpargb(argb, pallete.water, 1.f - expf(-wd * 0.30f));
-				argb = lerpargb(argb, pallete.waterDark, 1.f - expf(-wd * 0.045f));
+				argb = lerpargb(argb, pallete.water, 0.85f * (1.f - expf(-wd * 0.14f))); // clear: the bed stays visible
+				argb = lerpargb(argb, pallete.waterDark, 1.f - expf(-wd * 0.022f));
 
 
 				if (map.susSed[x + y * map.w] > 0)
@@ -901,8 +907,8 @@ static void generateColorMap()
 				float depth = map.water[x + mapPitch].depth;
 				if (depth > 0.05f && depth < 12.f)
 				{
-					float k = causticMap[x + mapPitch] * minf(depth * 2.f, 1.f) * (1.f - depth / 12.f) * (1.f - light.night);
-					argb = lerpargb(argb, pallete.waterLight, clampf(k * 0.55f, 0.f, 0.5f));
+					float k = causticMap[x + mapPitch] * minf(depth * 2.f, 1.f) * (1.f - depth / 12.f) * (1.f - depth / 12.f) * (1.f - light.night);
+					argb = lerpargb(argb, (argb_t){.r = 255, .g = 250, .b = 225, .a = 255}, clampf(k * 0.45f, 0.f, 0.6f));
 				}
 
 				// I want to give a look where the water normal vector is facing the camera is lighter, unfortunately this shallow water on slopes to be light as well so I removed it until I have a better solution.
@@ -1364,6 +1370,40 @@ static void simulation(float dTime)
 					if (dj < 0.05f) continue;
 					float ex = k * (si - (map.height[j] + dj)) * 0.5f;
 					ex = clampf(ex, -0.2f * dj, 0.2f * di);
+					dd[i] -= ex; dd[j] += ex;
+				}
+			}
+		}
+		for (int i = 0; i < w * h; i++) map.water[i].depth = maxf(map.water[i].depth + dd[i], 0.f);
+
+		// Biharmonic (4th-order) filter on the surface: damps short wavelengths ~16x harder than the
+		// plain smoothing above, so the trains of tiny trailing ripples behind big waves die out while
+		// the big waves themselves keep going. Flux form, so water is conserved.
+		static float lap[MAPW * MAPH];
+		for (int y = 2; y < h - 2; y++){
+			for (int x = 2; x < w - 2; x++){
+				int i = x + y * w;
+				if (map.water[i].depth < 0.05f) { lap[i] = 0.f; continue; }
+				float si = map.height[i] + map.water[i].depth, sum = 0.f; int n = 0;
+				int nb[4] = {i + 1, i - 1, i + w, i - w};
+				for (int q = 0; q < 4; q++){ int j = nb[q]; if (map.water[j].depth < 0.05f) continue; sum += map.height[j] + map.water[j].depth - si; n++; }
+				lap[i] = sum; // only between wet tiles, so shorelines aren't pulled on
+			}
+		}
+		memset(dd, 0, sizeof(dd));
+		const float kb = 0.015f; // explicit 4th-order filter is stable below ~0.03
+		for (int y = 2; y < h - 2; y++){
+			for (int x = 2; x < w - 2; x++){
+				int i = x + y * w;
+				float di = map.water[i].depth;
+				if (di < 0.05f) continue;
+				int nb[2] = {i + 1, i + w};
+				for (int q = 0; q < 2; q++){
+					int j = nb[q];
+					float dj = map.water[j].depth;
+					if (dj < 0.05f) continue;
+					float ex = kb * (lap[j] - lap[i]); // i -> j
+					ex = clampf(ex, -0.1f * dj, 0.1f * di);
 					dd[i] -= ex; dd[j] += ex;
 				}
 			}
