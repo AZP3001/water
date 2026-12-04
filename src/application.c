@@ -43,7 +43,7 @@
 #define DEG2RAD(x) ((x)*(M_PI/180.f))
 #define RAD2DEG(x) ((x)*(180.f/M_PI))
 
-#define DEBUG
+// #define DEBUG // on: profiler overlay, fps title, ESC quits
 
 #ifdef DEBUG
 	#ifndef CSS_PROFILE_H_
@@ -514,14 +514,6 @@ static void updateInput(){
 		}
 	}
 
-	//Spawn a fountain
-	for(int y = map.h - 25; y < map.h - 20; y++)
-	{
-		for(int x = 100; x < 105; x++)
-		{
-			map.water[(x) + (y) * map.w].depth += 0.5f;
-		}
-	}
 
 #ifdef DEBUG
 	if (key.ESC == eKEY_HELD){
@@ -532,238 +524,142 @@ static void updateInput(){
 }
 
 
-float shadow[MAPW * MAPH];
+// ---------------------------------------------------------------------------
+// Time of day, sun/moon, sky and lighting
+// ---------------------------------------------------------------------------
+float timeOfDay = 8.f;               // hours, 0-24
+float daySpeed = 24.f / 600.f;       // hours per real second: a full day takes 10 minutes
+
+typedef struct { float x, y, z; } v3;
+static struct {
+	v3 dir;        // unit vector toward the sun (or moon at night), z up
+	v3 sunColor;   // direct light colour * intensity
+	v3 ambient;    // sky light colour * intensity
+	v3 glowColor;  // lava light colour
+	float night;   // 0 day .. 1 night
+} light;
+
+static float smooth01(float e0, float e1, float x){ float t = clampf((x - e0) / (e1 - e0), 0.f, 1.f); return t * t * (3.f - 2.f * t); }
+static v3 v3lerp(v3 a, v3 b, float t){ return (v3){a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t}; }
+static v3 v3scale(v3 a, float k){ return (v3){a.x * k, a.y * k, a.z * k}; }
+static argb_t v3argb(v3 c){ return rgb((int)clampf(c.x, 0.f, 255.f), (int)clampf(c.y, 0.f, 255.f), (int)clampf(c.z, 0.f, 255.f)); }
+
+EMSCRIPTEN_KEEPALIVE
+void setTimeOfDay(float hours)
+{
+	timeOfDay = fmodf(fmodf(hours, 24.f) + 24.f, 24.f);
+	map.flags.updateShadowMap = 1;
+}
+EMSCRIPTEN_KEEPALIVE
+float getTimeOfDay()
+{
+	return timeOfDay;
+}
+
+static void updateSun()
+{
+	float dayAngle = (timeOfDay - 6.f) / 12.f * (float)M_PI; // 0 sunrise, PI/2 noon, PI sunset
+	float s = sinf(dayAngle);                                 // >0 day, <0 night
+	float elev = s * DEG2RAD(62.f);
+	float az = DEG2RAD(-30.f) + dayAngle;
+	float e = elev, a = az;
+	if (elev < 0.f) { e = -elev * 0.9f; a = az + (float)M_PI; } // moon on the opposite side
+	e = maxf(e, DEG2RAD(5.f));
+	light.dir = (v3){cosf(a) * cosf(e), sinf(a) * cosf(e), sinf(e)};
+
+	float day = smooth01(-0.12f, 0.22f, s);                       // 0 night .. 1 day
+	float golden = (1.f - smooth01(0.0f, 0.42f, fabsf(s))) * smooth01(-0.2f, 0.0f, s); // warm light near the horizon
+	v3 noonSun = {1.00f, 0.96f, 0.88f}, lowSun = {1.00f, 0.58f, 0.30f}, moon = {0.42f, 0.52f, 0.75f};
+	if (s > -0.02f) light.sunColor = v3scale(v3lerp(noonSun, lowSun, golden), 1.05f * smooth01(-0.04f, 0.10f, s));
+	else            light.sunColor = v3scale(moon, 0.38f * smooth01(0.02f, 0.25f, -s));
+	v3 dayAmb = {0.50f, 0.56f, 0.66f}, nightAmb = {0.11f, 0.14f, 0.24f}, duskAmb = {0.55f, 0.42f, 0.45f};
+	light.ambient = v3lerp(v3lerp(nightAmb, dayAmb, day), duskAmb, golden * 0.55f);
+	light.glowColor = (v3){1.0f, 0.42f, 0.12f};
+	light.night = 1.f - day;
+
+	// Sky gradient (top of screen, horizon). Day colours are the original ones.
+	v3 dayTop = {25, 47, 56},  dayBot = {222, 245, 254};
+	v3 duskTop = {44, 38, 66}, duskBot = {255, 168, 112};
+	v3 nightTop = {4, 7, 16},  nightBot = {22, 30, 54};
+	v3 top = v3lerp(v3lerp(nightTop, dayTop, day), duskTop, golden * 0.8f);
+	v3 bot = v3lerp(v3lerp(nightBot, dayBot, day), duskBot, golden * 0.9f);
+	skyTop = v3argb(top);
+	skyBottom = v3argb(bot);
+}
+
+// Separable box blur with clamped edges (radius r)
+static void boxBlur(const float* in, float* out, float* tmp, int w, int h, int r)
+{
+	float k = 1.f / (2 * r + 1);
+	for (int y = 0; y < h; y++){
+		float acc = 0.f;
+		for (int i = -r; i <= r; i++) acc += in[clampi(i, 0, w - 1) + y * w];
+		for (int x = 0; x < w; x++){
+			tmp[x + y * w] = acc * k;
+			acc += in[clampi(x + r + 1, 0, w - 1) + y * w] - in[clampi(x - r, 0, w - 1) + y * w];
+		}
+	}
+	for (int x = 0; x < w; x++){
+		float acc = 0.f;
+		for (int i = -r; i <= r; i++) acc += tmp[x + clampi(i, 0, h - 1) * w];
+		for (int y = 0; y < h; y++){
+			out[x + y * w] = acc * k;
+			acc += tmp[x + clampi(y + r + 1, 0, h - 1) * w] - tmp[x + clampi(y - r, 0, h - 1) * w];
+		}
+	}
+}
+
+static float sunVis[MAPW * MAPH];   // 0 in shadow .. 1 lit, soft edges
+static float aoMap[MAPW * MAPH];    // ambient occlusion 0.4 .. 1
+static float lavaGlow[MAPW * MAPH]; // how much lava light reaches a tile
+static float surf[MAPW * MAPH];     // solid + liquid surface height (no mist)
+static float blurA[MAPW * MAPH], blurB[MAPW * MAPH];
+
 /**
- * @brief 
+ * @brief Soft sun shadows, ambient occlusion and lava glow. Runs every 100 ms.
  */
 static void generateShadowMap()
 {
-
-
 	map.flags.updateShadowMap = 0;
+	int w = map.w, h = map.h;
 
-
-
-	// Copy heap stored variables to stack before calculation
-	int mapW = map.w;
-	int mapH = map.h;
-	for (int i = 0; i < mapW * mapH; i++)
-	{
-		shadow[i] = 1.0f;
+	float maxH = 0.f;
+	for (int i = 0; i < w * h; i++){
+		surf[i] = map.stone[i] + map.sand[i] + map.water[i].depth + map.lava[i].depth;
+		maxH = maxf(maxH, surf[i]);
 	}
 
-
-	// Calculate the angle of sunlight
-	float sunAngleX = cosf(map.sunAngle);
-	float sunAngleY;
-	if(map.sunAngle < M_PI / 2.f)
-	{
-		sunAngleY = tan(map.sunAngle);
-	}
-	else if(map.sunAngle < M_PI + M_PI / 2.f)
-	{
-		sunAngleY = 1.f / tan(map.sunAngle - M_PI / 2.f);
-	}
-	else
-	{
-		sunAngleY = tan(map.sunAngle);
-	}
-
-	// ambient occlusion
-	// Calculate ambient occlusion using a box filter, optimized with technique found here: http://blog.ivank.net/fastest-gaussian-blur.html#results
-
-	// float intensity = 0.05f;
-	// int R = 10;
-	// float diameterDiv = 1.f / (R + 1 + R);
-	// for (int i = 0; i < mapH; i++)
-	// {
-	// 	int ti = i * mapW;
-	// 	int li = ti;
-	// 	int ri = ti + R;
-	// 	float fv = map.height[ti];
-	// 	float lv = map.height[ti + mapW - 1];
-	// 	float val = (float)(R + 1) * fv;
-	// 	for (int j = 0; j < R; j++)
-	// 	{
-	// 		val += map.height[ti + j];
-	// 	}
-	// 	for (int j = 0; j <= R; j++)
-	// 	{
-	// 		val += map.height[ri++] - fv;
-	// 		shadow[ti] = ((map.height[ti]) - (val * diameterDiv)) * intensity;
-	// 		ti++;
-	// 	}
-	// 	for (int j = R + 1; j < mapW - R; j++)
-	// 	{
-	// 		val += map.height[ri++] - map.height[li++];
-	// 		shadow[ti] = ((map.height[ti]) - (val * diameterDiv)) * intensity;
-	// 		ti++;
-	// 	}
-	// 	for (int j = mapW - R; j < mapW; j++)
-	// 	{
-	// 		val += lv - map.height[li++];
-	// 		shadow[ti] = ((map.height[ti]) - (val * diameterDiv)) * intensity;
-	// 		ti++;
-	// 	}
-	// }
-	// for (int i = 0; i < mapW; i++)
-	// {
-	// 	int ti = i;
-	// 	int li = ti;
-	// 	int ri = ti + R * mapW;
-	// 	float fv = map.height[ti];
-	// 	float lv = map.height[ti + mapW * (mapH - 1)];
-	// 	float val = (float)(R + 1) * fv;
-	// 	for (int j = 0; j < R; j++)
-	// 	{
-	// 		val += map.height[ti + j * mapW];
-	// 	}
-	// 	for (int j = 0; j <= R; j++)
-	// 	{
-	// 		val += map.height[ri] - fv;
-	// 		shadow[ti] += ((map.height[ti]) - (val * diameterDiv)) * intensity;
-	// 		ri += mapW;
-	// 		ti += mapW;
-	// 	}
-	// 	for (int j = R + 1; j < mapH - R; j++)
-	// 	{
-	// 		val += map.height[ri] - map.height[li];
-	// 		shadow[ti] += ((map.height[ti]) - (val * diameterDiv)) * intensity;
-	// 		li += mapW;
-	// 		ri += mapW;
-	// 		ti += mapW;
-	// 	}
-	// 	for (int j = mapH - R; j < mapH; j++)
-	// 	{
-	// 		val += lv - map.height[li];
-	// 		shadow[ti] += ((map.height[ti]) - (val * diameterDiv)) * intensity;
-	// 		li += mapW;
-	// 		ti += mapW;
-	// 	}
-	// }
-
-	//Clamp shadow value
-	float sunFactor = 0.8f + clampf(sunAngleY / (2.f * M_PI), -0.4f, 0.2f);
-	for (int i = 0; i < mapW * mapH; i++){
-		shadow[i] = 0.8f * sunFactor + clampf(shadow[i], -0.5f * sunFactor, 0.2f * sunFactor);
-	}
-	// printf("sunAngleX: %f sunAngleY: %f, sunFactor: %f\n", sunAngleX, sunAngleY, sunFactor);
-	// Normalize shadow values to 0.0f - 1.0f
-	float shadowMax = 0.f;
-	float shadowMin = 1.f;
-	for (int i = 0; i < mapW * mapH; i++)
-	{
-		if(shadow[i] > shadowMax)
-			shadowMax = shadow[i];
-		if(shadow[i] < shadowMin)
-			shadowMin = shadow[i];
-	}
-	// printf("shadowMax: %f shadowMin: %f\n", shadowMax, shadowMin);
-	for (int i = 0; i < mapW * mapH; i++){
-		// shadow[i] = (shadow[i] - shadowMin) / (shadowMax - shadowMin);
-	}
-
-
-#define SHADOWS
-#ifdef SHADOWS
-
-
-	//		Calculate shadows by iterating over map diagonally like example below.
-	//		------- Save the highest tileheight in diagonal and decrease by 1 each step.
-	//		|1|2|4|7| If current tile is higher, save that one as new highest point.
-	//		|3|5|8|B| If not then that tile is in shadow.
-	//		|6|9|C|E|
-	//      |A|D|F|G|
-	//		------- ONLY WORKS ON SQUARE MAPS!!!
-	//
-	int diagonalLines = (mapW + mapH) - 1;	// number of diagonal lines in map
-	int midPoint = (diagonalLines / 2) + 1; // number of the diagonal that crosses midpoint of map
-	int itemsInDiagonal = 0;				// stores number of tiles in a diagonal
-
-	for (int diagonal = 1; diagonal <= diagonalLines; diagonal++)
-	{
-		itemsInDiagonal = -abs(diagonal - mapW) + mapW; // How many items are in the current diagonal
-		float terrainPeakHeight = 1.f;
-
-		// check the angle of the sun, if it has crossed zenith we need to run the diagonal in reverse
-		int startItem = (sunAngleX >= 0) ? 0 : itemsInDiagonal - 1;
-		int endItem = (sunAngleX >= 0) ? itemsInDiagonal - 1 : 0;
-		int stepItem = (sunAngleX >= 0) ? 1 : -1;
-		// printf("diagonal: %d startItem: %d endItem: %d stepItem: %d\n", diagonal, startItem, endItem, stepItem);
-		for(int item = startItem; item != endItem; item += stepItem)
-		{
-			// X and Y start values needs to follow the upper edge and then go down the right edge of the map
-			int y = item + (diagonal > mapW ? diagonal - mapW : 0);
-			int x = ((diagonal > mapW) ? mapW - 1 : diagonal - 1) - item;
-
-			// TODO: Find a way to calulate start and end values so we don't need to check if x and y are in bounds
-			if(x == 0 || y == 0 || x == mapW - 1 || y == mapH - 1)
-			{
-				continue; // Skip the edges of the map
+	// Soft shadows: march from each tile toward the sun, keep the closest miss (penumbra)
+	float len = sqrtf(light.dir.x * light.dir.x + light.dir.y * light.dir.y);
+	float dx = light.dir.x / len, dy = light.dir.y / len, rise = light.dir.z / len;
+	for (int y = 0; y < h; y++){
+		for (int x = 0; x < w; x++){
+			float h0 = surf[x + y * w] + 0.3f, vis = 1.f;
+			for (float t = 1.f; t < 400.f; t += maxf(1.f, t * 0.12f)){
+				float rayH = h0 + rise * t;
+				if (rayH > maxH) break;
+				int sx = (int)(x + dx * t), sy = (int)(y + dy * t);
+				if (sx < 0 || sy < 0 || sx >= w || sy >= h) break;
+				vis = minf(vis, 6.f * (rayH - surf[sx + sy * w]) / t);
+				if (vis <= 0.f) { vis = 0.f; break; }
 			}
-
-			terrainPeakHeight -= sunAngleY;
-			if (terrainPeakHeight > map.height[x + y * mapW])
-			{
-				if ((terrainPeakHeight - map.height[x + y * mapW]) > 2.f)
-				{
-					shadow[x + y * mapW] -= 0.10f * sunFactor;
-				}
-				else
-				{
-					//At the edge of the shadow, interpolate between shaded value and no shade
-					shadow[x + y * mapW] -= 0.05f * (terrainPeakHeight - map.height[x + y * mapW]) * sunFactor;
-				}
-			}
-			else
-			{
-				terrainPeakHeight = map.height[x + y * mapW];
-			}
-			//Add shading based on angle
-			//TODO: Will sample outside shadow map 
-			shadow[x+y*map.w] +=  clampf( (map.height[(x-1)+(y+1)*map.w] - map.height[(x+1)+(y-1)*map.w]) * (sunAngleX / (2 * M_PI)) , -0.3f * sunFactor, 0.0f);
+			sunVis[x + y * w] = vis;
 		}
 	}
 
-
-#endif
-
-	// smooth shadows
-	//	boxBlur_4(shadow,map.shadow,mapW*mapH,mapW,mapH,1);
-	//	boxBlur_4(map.shadow,shadow,mapW*mapH,mapW,mapH,1);
-	//	boxBlur_4(shadow,map.shadow,mapW*mapH,mapW,mapH,10);
-	// smoother shadows
-	//	boxBlur_4(shadow,map.shadowSoft,mapW*mapH,mapW,mapH,4);
-
-
-
-	for(int y=0;y<map.h;y++){
-		for(int x=0;x<map.w;x++){
-			// shadow[x+y*map.w] += (map.height[(x-1)+(y-1)*map.w] - map.height[(x+1)+(y+1)*map.w]) / 20.f;
-		}
+	// Ambient occlusion: tiles below their surroundings get less sky light
+	boxBlur(surf, blurA, blurB, w, h, 6);
+	for (int i = 0; i < w * h; i++){
+		aoMap[i] = clampf(1.f - maxf(blurA[i] - surf[i], 0.f) * 0.05f, 0.45f, 1.f);
 	}
 
-	for(int y=map.h/2;y<map.h;y++){
-		for(int x=0/2;x<map.w;x++){
-			// shadow[x+y*map.w] += sqrtf((map.height[(x)+(y)*map.w] - map.height[(x+1)+(y+1)*map.w])*(map.height[(x)+(y)*map.w] - map.height[(x+1)+(y+1)*map.w]) + (map.height[(x-1)+(y-1)*map.w] - map.height[(x)+(y)*map.w])*(map.height[(x-1)+(y-1)*map.w] - map.height[(x)+(y)*map.w]));
-		}
-	}
+	// Lava glow: blurred lava presence, two passes for a smooth falloff
+	for (int i = 0; i < w * h; i++) blurA[i] = minf(map.lava[i].depth, 1.5f);
+	boxBlur(blurA, lavaGlow, blurB, w, h, 9);
+	boxBlur(lavaGlow, blurA, blurB, w, h, 9);
+	memcpy(lavaGlow, blurA, sizeof(lavaGlow));
 
-	for (int i = 0; i < mapW * mapH; i++){
-		// shadow[i] = 0.5f;
-	}
-
-
-
-
-	for(int y = 100; y < 120; y++){
-		for(int x = 100; x < 120; x++){
-			// shadow[x+y*map.w] = 1.0f;
-		}
-	}
-
-
-	memcpy(map.shadow, shadow, sizeof(shadow));
+	for (int i = 0; i < w * h; i++) map.shadow[i] = sunVis[i];
 }
 
 
@@ -1078,22 +974,53 @@ static void generateColorMap()
 		int mapPitch = y * map.w;
 		for (int x = 0; x < map.w; x++)
 		{
+			int i = x + mapPitch;
+			int mist = map.mist[i].depth > 0;
 			//Add mist if present
-			if (map.mist[x + mapPitch].depth > 0)
-			{
-				map.argbBuffer[x + mapPitch] = getTileColorMist(&map, x, y, y, upVec);
-			}
-			else
-			{
-				map.argbBuffer[x + mapPitch] = map.argb[x + mapPitch];
-			}
+			map.argbBuffer[i] = mist ? getTileColorMist(&map, x, y, y, upVec) : map.argb[i];
 
-			//Add shadowmap if no lava because lava is emmisive
-			if(!map.present[x + mapPitch].lava){
-				map.argbBuffer[x + mapPitch].r *= map.shadow[x + mapPitch];
-				map.argbBuffer[x + mapPitch].g *= map.shadow[x + mapPitch];
-				map.argbBuffer[x + mapPitch].b *= map.shadow[x + mapPitch];
+			//Lava is emissive, everything else is lit by sun/moon, sky and nearby lava
+			if(map.present[i].lava && !mist) continue;
+
+			int xl = maxi(x - 1, 0), xr = mini(x + 1, map.w - 1), yu = maxi(y - 1, 0), yd = mini(y + 1, map.h - 1);
+			v3 n = {0.f, 0.f, 1.f};
+			if (!mist){
+				float hx = (surf[xr + mapPitch] - surf[xl + mapPitch]) * 0.5f;
+				float hy = (surf[x + yd * map.w] - surf[x + yu * map.w]) * 0.5f;
+				float il = 1.f / sqrtf(hx * hx + hy * hy + 1.f);
+				n = (v3){-hx * il, -hy * il, il};
 			}
+			float ndl = maxf(n.x * light.dir.x + n.y * light.dir.y + n.z * light.dir.z, 0.f);
+			float sky = aoMap[i] * (0.55f + 0.25f * n.z);
+			float sun = ndl * sunVis[i] * 0.78f;
+			// map border tiles are stretched into the side walls: light them flat so walls don't streak
+			if (x == 0 || y == 0 || x == map.w - 1 || y == map.h - 1) { sky = 0.62f; sun = 0.30f; }
+			float glow = lavaGlow[i] * (0.35f + 0.9f * light.night);
+			float lr = light.ambient.x * sky + light.sunColor.x * sun + light.glowColor.x * glow;
+			float lg = light.ambient.y * sky + light.sunColor.y * sun + light.glowColor.y * glow;
+			float lb = light.ambient.z * sky + light.sunColor.z * sun + light.glowColor.z * glow;
+
+			float r = map.argbBuffer[i].r * lr, g = map.argbBuffer[i].g * lg, b = map.argbBuffer[i].b * lb;
+
+			// Water: sky reflection at grazing angles and a sun/moon glint
+			if (map.present[i].water && !mist){
+				v3 v = {-upVec.x * 0.82f, -upVec.y * 0.82f, 0.57f}; // toward the camera
+				float ndv = maxf(n.x * v.x + n.y * v.y + n.z * v.z, 0.f);
+				float fres = 0.02f + 0.98f * powf(1.f - ndv, 5.f);
+				float depthK = minf(map.water[i].depth * 0.5f, 1.f);
+				float refl = minf(fres * 1.6f, 0.65f) * depthK;
+				r = r + (skyBottom.r * (0.35f + 0.65f * (1.f - light.night)) - r) * refl;
+				g = g + (skyBottom.g * (0.35f + 0.65f * (1.f - light.night)) - g) * refl;
+				b = b + (skyBottom.b * (0.35f + 0.65f * (1.f - light.night)) - b) * refl;
+				// reflect light about the normal, compare with view direction
+				float k2 = 2.f * (n.x * light.dir.x + n.y * light.dir.y + n.z * light.dir.z);
+				v3 rf = {k2 * n.x - light.dir.x, k2 * n.y - light.dir.y, k2 * n.z - light.dir.z};
+				float spec = powf(maxf(rf.x * v.x + rf.y * v.y + rf.z * v.z, 0.f), 48.f) * sunVis[i] * depthK * 255.f * 1.4f;
+				r += spec * light.sunColor.x; g += spec * light.sunColor.y; b += spec * light.sunColor.z;
+			}
+			map.argbBuffer[i].r = (uint8_t)clampf(r, 0.f, 255.f);
+			map.argbBuffer[i].g = (uint8_t)clampf(g, 0.f, 255.f);
+			map.argbBuffer[i].b = (uint8_t)clampf(b, 0.f, 255.f);
 		}
 	}
 
@@ -1490,6 +1417,11 @@ static void init()
 		}
 	}
 
+#ifndef __EMSCRIPTEN__
+	if (getenv("SANDBOX_TIME")) timeOfDay = atof(getenv("SANDBOX_TIME")); // native test hook
+	if (getenv("SANDBOX_DAYSPEED")) daySpeed = atof(getenv("SANDBOX_DAYSPEED"));
+#endif
+	updateSun();
 	drawBackground(backgroundLayer);
 
 
@@ -1512,11 +1444,30 @@ void process(){
 	
 
 
-	PROFILE(simulation(window.time.dTime);)
+	// Fixed sim steps so water moves at the same speed whatever the frame rate.
+	// The old variable step (dTime*simSpeed capped at 0.13) ran slower on slow devices.
+	static float simAccumulator = 0.f;
+	const float simStep = 1.f / 60.f; // seconds of real time per step
+	simAccumulator = minf(simAccumulator + window.time.dTime, simStep * 3.f); // at most 3 steps per frame
+	while (simAccumulator >= simStep)
+	{
+		PROFILE(simulation(simStep);)
+		simAccumulator -= simStep;
+	}
 
-	if (window.time.tick.ms10 || map.flags.updateShadowMap == true)
+	timeOfDay = fmodf(timeOfDay + daySpeed * window.time.dTime, 24.f);
+	updateSun();
+	if (window.time.tick.ms100 || map.flags.updateShadowMap == true)
 	{
 		PROFILE(generateShadowMap();)
+	}
+	static float skyTimer = 0.f;
+	skyTimer += window.time.dTime;
+	if (skyTimer > 1.f)
+	{
+		skyTimer = 0.f;
+		drawBackground(backgroundLayer); // sky behind mist follows the time of day
+		EM_ASM_({ if (typeof timeOfDaySlider !== 'undefined' && document.activeElement !== timeOfDaySlider) { timeOfDaySlider.value = $0; if (typeof timeOfDayText === 'function') timeOfDayAmount.value = timeOfDayText($0); } }, timeOfDay);
 	}
 
 	if (window.time.tick.ms10 || map.flags.updateColorMap == true)
@@ -1641,12 +1592,12 @@ static int mainLoop()
 	
 	// Render middle layer
 	// Render droplets
-	updateDroplets(&droplets, minf(window.time.dTime, 0.1f));
-	renderDroplets(midLayer, &droplets, g_cam);
 
 	drawUI(uiLayer);
 
+#ifdef DEBUG
 	drawProfile(uiLayer,10,10);
+#endif
 
 	return window_run();
 }

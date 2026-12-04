@@ -8,8 +8,8 @@
  * The shader handles camera transformations including position, rotation and zoom.
  */
 
-precision mediump float;
-precision mediump int; // Ensure int precision matches float precision
+precision highp float;
+precision highp int; // Ensure int precision matches float precision
 
 // Input from vertex shader
 in vec2 TexCoord;     // Texture coordinates (0,0 to 1,1)
@@ -26,6 +26,8 @@ uniform vec2 cameraPos;        // Camera position in world space
 uniform float cameraRot;       // Camera rotation in radians
 uniform vec2 screenSize;       // Size of the screen in pixels
 uniform float heightScale;     // Scale factor for height values
+uniform vec3 skyTop;           // Sky colour at the top of the screen (time of day)
+uniform vec3 skyBottom;        // Sky colour at the horizon
 
 /**
  * Transforms screen coordinates to world coordinates
@@ -97,10 +99,7 @@ vec2 world2screen(vec2 worldPos)
 
 
 vec4 getSkyColor(float y) {
-    float gradientFactor = (y + 1.0) * 0.5;
-    vec4 skyBottom = vec4(254.0/255.0, 245.0/255.0, 222.0/255.0, 1.0);
-    vec4 skyTop = vec4(56.0/255.0, 47.0/255.0, 25.0/255.0, 1.0);
-    return mix(skyBottom, skyTop, gradientFactor);
+    return vec4(mix(skyBottom, skyTop, clamp(y, 0.0, 1.0)), 1.0);
 }
 
 /**

@@ -26,7 +26,7 @@ void drawBackground(Layer layer)
     for (int y = 0; y < window.drawSize.h; y++)
     {
         // argb_t argb = (argb_t){.b = ((219 + x) >> 2), .g = (((182 + x) >> 2)), .r = (((92 + x) >> 2))};
-        argb_t argb = lerpargb(ARGB(255,25,47,56),ARGB(255,222,245,254),((float)y)/((float)window.drawSize.h)); //Gradient over rendersize
+        argb_t argb = lerpargb(skyTop, skyBottom, ((float)y)/((float)window.drawSize.h)); //Sky gradient for the time of day
         for (int x = 0; x < window.drawSize.w; x++)
         {
             layer.frameBuffer[window.drawSize.w - 1 - x + y * window.drawSize.w] = argb;
@@ -38,6 +38,7 @@ void drawUI(Layer layer)
 {
     clearLayer(layer);
 
+#ifdef DEBUG_OVERLAY // fps/mouse/camera text, off in release
     drawText(layer, 10, 10, printfLocal("fps: %.2f, ms: %.2f", window.time.fps, 1000.f*window.time.dTime));
 
     vec2f_t mouseWorldPos = screen2world(mouse.pos.x, mouse.pos.y, g_cam);
@@ -49,6 +50,7 @@ void drawUI(Layer layer)
     drawText(layer, 10, 70, printfLocal("Shadow: %f", map.shadow[(int)mouseWorldPos.x + (int)mouseWorldPos.y * map.w]));
     // wetmap on mouse pos
     drawText(layer, 10, 90, printfLocal("Wetmap: %d", map.wetMap[(int)mouseWorldPos.x + (int)mouseWorldPos.y * map.w]));
+#endif
     
 #ifdef DEBUG
 int cwx = clampf(cursor.worldX, 0, mapW);
@@ -573,6 +575,9 @@ void render(Layer layer, RenderMapBuffer* renderMapBuffer)
             glUniform1f(glGetUniformLocation(shader.program, "cameraZoom"), g_cam.zoom);
             glUniform2f(glGetUniformLocation(shader.program, "cameraPos"), g_cam.x, g_cam.y);
             glUniform1f(glGetUniformLocation(shader.program, "cameraRot"), g_cam.rot);
+            // colour textures are uploaded as BGRA bytes, so the shader works in BGR
+            glUniform3f(glGetUniformLocation(shader.program, "skyTop"), skyTop.b / 255.f, skyTop.g / 255.f, skyTop.r / 255.f);
+            glUniform3f(glGetUniformLocation(shader.program, "skyBottom"), skyBottom.b / 255.f, skyBottom.g / 255.f, skyBottom.r / 255.f);
             glUniform2f(glGetUniformLocation(shader.program, "screenSize"), (float)shader.width, (float)shader.height);
             
             // Add height scale uniform - adjust the value to control displacement intensity
@@ -627,8 +632,6 @@ void render(Layer layer, RenderMapBuffer* renderMapBuffer)
             break;
     }
     
-    // Draw a dot in the middle of the screen
-    layer.frameBuffer[window.drawSize.w / 2 + (window.drawSize.h / 2) * window.drawSize.w] = rgb(255, 0, 0);
 }
 
 

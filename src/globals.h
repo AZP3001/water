@@ -25,6 +25,7 @@ typedef struct{
 }Pallete;
 
 extern Pallete pallete;
+extern argb_t skyTop, skyBottom; // sky gradient for the current time of day
 
 
 #define MAPW 256
@@ -76,7 +77,7 @@ typedef struct{
 extern Map map;
 
 
-#define DROPLET_MAX 8192*2*2*2*2*2*2*2
+#define DROPLET_MAX 1 // droplets disabled (was 1M, 25 MB)
 typedef struct {
 	vec3f_t pos;
 	vec3f_t vel;
