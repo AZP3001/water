@@ -881,7 +881,7 @@ static void generateColorMap()
 				float wd = map.water[x + mapPitch].depth;
 				// wet sand under shallow water
 				argb = lerpargb(argb, pallete.black, 0.22f * minf(wd * 4.f, 1.f));
-				argb = lerpargb(argb, pallete.water, 0.9f * (1.f - expf(-wd * 0.22f))); // clear: the bed stays visible
+				argb = lerpargb(argb, pallete.water, 0.85f * (1.f - expf(-wd * 0.14f))); // clear: the bed stays visible
 				argb = lerpargb(argb, pallete.waterDark, 1.f - expf(-wd * 0.022f));
 
 
@@ -1203,7 +1203,7 @@ static void simulation(float dTime)
                 float ty = (map.water[x+(y+1)*w].depth < 0.02f) - (map.water[x+(y-1)*w].depth < 0.02f);
                 float onto = vx * tx + vy * ty;
                 float shore = (wdep < 0.8f && !nearDrivenEdge) ? maxf(onto - 1.f, 0.f) * 2.5f : 0.f;
-                map.foamLevel[x+y*w] += (breaking + churn + whitecap + shore) * 0.9f * dTime;
+                map.foamLevel[x+y*w] += (breaking + churn + whitecap + shore) * 0.6f * dTime;
                 map.foamLevel[x+y*w] -= map.foamLevel[x+y*w] * 0.35f * dTime;  // bubbles pop
             } else {
                 // left on the sand by the backwash: foam lace lingers on wet sand, drains fast off dry ground
