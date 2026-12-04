@@ -74,7 +74,7 @@ static void init();
 struct{
 	float simSpeed;
 } program = {
-	.simSpeed = 10.f
+	.simSpeed = 6.f
     };
 
 struct{
@@ -839,6 +839,7 @@ static void generateColorMap()
 	vec2f_t fbl = screen2world(0, window.drawSize.h, g_cam);
 	vec2f_t upVec = {ftl.x - fbl.x, ftl.y - fbl.y};
 	upVec = normalizeVec2f(upVec);
+	double causticTime = getWindowTime();
 
 
 
@@ -924,6 +925,16 @@ static void generateColorMap()
 
 				argb = lerpargb(argb, pallete.white, glare);
 
+				// Caustics: slow interference pattern, strongest in shallow water
+				float depth = map.water[x + mapPitch].depth;
+				if (depth > 0.05f && depth < 12.f)
+				{
+					float t = (float)causticTime;
+					float c = sinf(x * 0.55f + t * 0.7f) * sinf(y * 0.47f - t * 0.6f) + sinf((x - y) * 0.31f + t * 0.45f) * 0.6f;
+					float k = clampf((c - 0.9f) * 0.5f, 0.f, 1.f) * minf(depth * 2.f, 1.f) * (1.f - depth / 12.f);
+					argb = lerpargb(argb, pallete.waterLight, k * 0.35f);
+				}
+
 				// I want to give a look where the water normal vector is facing the camera is lighter, unfortunately this shallow water on slopes to be light as well so I removed it until I have a better solution.
 				// argb = lerpargb(argb, pallete.waterLight, clampf( ((slopeVec.x)*(slopeVec.x)+(slopeVec.y)*(slopeVec.y))  * (0.05f-glare) , 0.f, 1.f));
 				
@@ -954,7 +965,7 @@ static void generateColorMap()
 			//Add foam
 			if (map.foamLevel[x + mapPitch] > 0)
 			{
-				argb = lerpargb(argb, pallete.foam, minf(map.foamLevel[x + mapPitch] / 10.f, 1.f));
+				argb = lerpargb(argb, pallete.foam, minf(sqrtf(map.foamLevel[x + mapPitch]) / 5.f, 0.85f));
 			}
 
 
@@ -1128,7 +1139,7 @@ static void simulation(float dTime)
             float deltaV = (map.water[(x-1)+(y)*MAPW].right + map.water[(x)+(y+1)*MAPW].down + map.water[(x+1)+(y)*MAPW].left + map.water[(x)+(y-1)*MAPW].up - (map.water[(x)+(y)*MAPW].right + map.water[(x)+(y)*MAPW].down + map.water[(x)+(y)*MAPW].left + map.water[(x)+(y)*MAPW].up));
 
             if(deltaV > 10.f){
-                map.foamLevel[x+y*h] = map.foamLevel[x+y*h] + velDiff * 0.1f * dTime;
+                map.foamLevel[x+y*w] += fabsf(velDiff) * 0.06f * dTime;
 				// foamSpawnerHead++;
 				// if(foamSpawnerHead > FOAMSPAWNER_MAX) foamSpawnerHead = 0;
 				// foamSpawner[foamSpawnerHead].pos.x = x;
@@ -1421,9 +1432,9 @@ static void init()
 //
 			map.argbStone[x + y * map.w] = pallete.stone;
 			float r = stb_perlin_turbulence_noise3((float)x / (float)map.w, (float)y / (float)map.h,0.f, 20.0f, 0.5f, 4, 0, 0, 0);
-			map.argbStone[x + y * map.w].r += (0.5f + r/2.f)*50.f - 50;
-			map.argbStone[x + y * map.w].g += (0.5f + r/2.f)*50.f - 50;
-			map.argbStone[x + y * map.w].b += (0.5f + r/2.f)*50.f - 50;
+			map.argbStone[x + y * map.w].r += (0.5f + r/2.f)*28.f - 28;
+			map.argbStone[x + y * map.w].g += (0.5f + r/2.f)*28.f - 28;
+			map.argbStone[x + y * map.w].b += (0.5f + r/2.f)*28.f - 28;
 
 
 			#ifdef GENERATE_CHECKERBOARD
